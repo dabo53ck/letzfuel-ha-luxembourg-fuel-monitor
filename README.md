@@ -59,7 +59,7 @@ was announced, a correction follows. You can turn this off in the options.
 | **Trend** | `sensor.*_trend`: `rising` / `falling` / `stable` over a rolling window (see Options) |
 | **Next-day awareness** | `binary_sensor.*_price_change_pending`, `sensor.*_price_tomorrow`, `sensor.*_refuel_recommendation` |
 | **Events** | `letzfuel_ha_price_change_announced`, `letzfuel_ha_price_change_corrected` and `letzfuel_ha_price_changed` for automations |
-| **Notifications** | built in: one recipient per person or device, a priority per type, 6 languages, presence gate; a separate [LëtzFuel HA Blueprint](https://github.com/dabo53ck/letzfuel-ha-blueprint) for refuel reminders and your own actions and texts |
+| **Notifications** | built in: one recipient per person or device, a priority per type, a morning reminder after a price drop, 6 languages, presence gate; a separate [LëtzFuel HA Blueprint](https://github.com/dabo53ck/letzfuel-ha-blueprint) for refuel reminders and your own actions and texts |
 | **Vehicle analytics** | full-tank / refill / cost-change sensors (when a tank size is set); fuel level from a live `number` slider or read from another entity |
 | **Services** | `calculate_fill_cost`, `calculate_trip_cost` (response services), `send_notification` |
 | **History** | On setup, past prices are imported into Home Assistant long-term statistics |
@@ -94,16 +94,11 @@ directory and restart.
 
 ## Notifications
 
-> [!WARNING]
-> **Breaking change in 0.2.0: notifications are built in.** If you used the
-> notifications blueprint before, read
-> [Coming from the blueprint](#coming-from-the-blueprint) below, otherwise you
-> get every notification twice.
-
 LëtzFuel HA sends the notifications itself: next-day price announcements (with
-corrections), "new price in effect", the refuel recommendation, a live
-countdown to midnight and a price threshold. Every type except the live
-countdown has its own priority (including *critical* to bypass Do Not Disturb); all but the evening
+corrections), "new price in effect", the refuel recommendation with an optional
+morning reminder after a price drop, a live countdown to midnight and a price
+threshold. Every type except the live countdown has its own priority
+(including *critical* to bypass Do Not Disturb); all but the evening
 announcement start switched off. Six languages, and an optional presence gate.
 
 **Set it up:** Settings → Devices and services → LëtzFuel HA → **Add
@@ -146,24 +141,9 @@ different notifications; each can be edited or deleted on its own. See the
 
 <img src="docs/live-activity.jpg" alt="iOS Lock Screen: a Live Activity counting down to midnight above the critical refuel recommendation with the full-tank saving and the price announced for tomorrow" width="320">
 
-### Coming from the blueprint
-
-Up to 0.1.2 the notifications came from a blueprint. Now:
-
-1. **Add a recipient** as above, then turn off or delete your blueprint
-   automation. As long as an automation from the old blueprint is on, a repair
-   issue reminds you and can turn it off for you.
-2. **Want refuel reminders or your own actions** (Telegram, scripts, lights)?
-   Import the new
-   [LëtzFuel HA Blueprint](https://github.com/dabo53ck/letzfuel-ha-blueprint)
-   and create a new automation from it. Its inputs differ from the old blueprint, so it is set up fresh. It
-   doesn't send the standard notifications, so nothing arrives twice.
-3. Once no automation uses the old blueprint, delete it under **Blueprints**.
-
-> [!IMPORTANT]
-> The old blueprint was removed from this repository in 0.2.5. A copy you
-> imported keeps running until you turn it off, but gets no more fixes: for
-> example, it stops reaching a phone once its notify entity is renamed.
+For refuel reminders or your own actions (Telegram, scripts, lights), import the
+[LëtzFuel HA Blueprint](https://github.com/dabo53ck/letzfuel-ha-blueprint). It
+doesn't send the standard notifications, so nothing arrives twice.
 
 <details>
 <summary>Roll your own instead</summary>
@@ -276,7 +256,7 @@ These are the entity ID slugs; the services take `diesel` / `sp95` / `sp98`.
 least the minimum difference), from just after midnight until tomorrow's price
 is known. `previous_price` is the price before today's, `price_drop` how much
 cheaper today's price is (only on the day it dropped), `drops_in_a_row` how
-many price changes up to today were drops.
+many price changes in a row, up to today, were drops.
 
 `potential_saving_full_tank` is the difference between today's and tomorrow's
 announced price, as an absolute value, times the tank size; empty without a
@@ -360,8 +340,10 @@ notifications are not affected.
 | `preview` | no | Send nothing, only return what would be sent |
 
 `countdown_end` only removes the live countdown. `announced` lists only the
-fuels whose price changes tomorrow. Recipient names are not case-sensitive; an
-unknown name, or no recipient at all, raises an error.
+fuels whose price changes tomorrow. `recommendation` sends the current
+recommendation; on a day the price dropped, that is the morning reminder.
+Recipient names are not case-sensitive; an unknown name, or no recipient at
+all, raises an error.
 
 Returns `{ results: [{ target, services, notification, sent, reason }] }`.
 When `sent` is false, `reason` says why: `preview`, `no_devices`,
@@ -468,7 +450,7 @@ The options have two pages, **General** and **Vehicle**.
 
 <img src="docs/options-menu.png" alt="Options: choose General or Vehicle" width="460">
 
-<img src="docs/options-general.png" alt="General options: evening check time, announcements, trend window, price display, tracked fuels, primary fuel, history import" width="460">
+<img src="docs/options-general.png" alt="General options: evening check time, announcements, minimum difference for the refuel recommendation, trend window, price display, tracked fuels, primary fuel, history import" width="460">
 
 <img src="docs/options-vehicle.png" alt="Vehicle options: tank size, fuel level source, fuel level entity" width="460">
 

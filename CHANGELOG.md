@@ -28,6 +28,12 @@ pre-release identifiers included (`0.0.1-beta`, …).
   `price_dropped`: on a day the price dropped the recommendation now shows that
   instead.
 
+### Documentation
+
+- The README no longer explains the move from the old notifications blueprint
+  (0.1.x). It stays in the
+  [README of 0.2.5](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/blob/v0.2.5/README.md#coming-from-the-blueprint).
+
 ## [0.2.5] - 2026-11-24
 
 ### Removed
@@ -35,7 +41,8 @@ pre-release identifiers included (`0.0.1-beta`, …).
 - **The old notifications blueprint.** It was replaced by the built-in
   notifications in 0.2.0 and is no longer in this repository. A copy you
   imported keeps running until you turn it off, but gets no more fixes; the
-  repair issue still finds it. See "Coming from the blueprint" in the README.
+  repair issue still finds it. See
+  [Coming from the blueprint](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/blob/v0.2.5/README.md#coming-from-the-blueprint).
 
 ### Documentation
 
@@ -88,7 +95,7 @@ pre-release identifiers included (`0.0.1-beta`, …).
 > turn the blueprint automation off, otherwise every notification arrives
 > twice. For refuel reminders or your own actions there is the new
 > [LëtzFuel HA Blueprint](https://github.com/dabo53ck/letzfuel-ha-blueprint).
-> See [Coming from the blueprint](README.md#coming-from-the-blueprint).
+> See [Coming from the blueprint](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/blob/v0.2.5/README.md#coming-from-the-blueprint).
 
 ### Added
 
