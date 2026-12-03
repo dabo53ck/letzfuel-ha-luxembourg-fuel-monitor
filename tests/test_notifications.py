@@ -19,10 +19,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_mock_service,
-)
 
 from custom_components.letzfuel_ha.const import (
     CONF_PRIMARY_FUEL,
@@ -50,6 +46,10 @@ from custom_components.letzfuel_ha.notifications import (
 )
 from custom_components.letzfuel_ha.repairs import async_create_fix_flow
 
+from .ha_testing import (
+    MockConfigEntry,
+    async_mock_service,
+)
 from .helpers import sheet_json
 
 PERSON = "person.alex"

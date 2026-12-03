@@ -10,8 +10,6 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.letzfuel_ha.const import (
     CONF_PRIMARY_FUEL,
@@ -27,6 +25,7 @@ from custom_components.letzfuel_ha.providers.backup_feed import BACKUP_FEED_URL
 from custom_components.letzfuel_ha.providers.live_sheet import LIVE_SHEET_URL
 from custom_components.letzfuel_ha.providers.petrol_lu import SOURCE_URL
 
+from .ha_testing import AiohttpClientMocker, MockConfigEntry
 from .helpers import build_petrol_lu_html, lu_midnight, sheet_json
 
 D = Decimal

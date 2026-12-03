@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.letzfuel_ha.const import (
     CONF_PRIMARY_FUEL,
@@ -16,6 +15,8 @@ from custom_components.letzfuel_ha.const import (
     OPT_EVENING_CHECK_TIME,
     OPT_HISTORY_IMPORT_ENABLED,
 )
+
+from .ha_testing import MockConfigEntry
 
 
 @pytest.mark.parametrize(

@@ -10,7 +10,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.letzfuel_ha.const import (
     ANNOUNCE_FEED_BROKEN_ISSUE_DAYS,
@@ -43,6 +42,7 @@ from custom_components.letzfuel_ha.models import (
 )
 from custom_components.letzfuel_ha.providers.base import ProviderParseError
 
+from .ha_testing import MockConfigEntry
 from .helpers import lu_midnight, sheet_json
 
 _COORD = "custom_components.letzfuel_ha.coordinator"

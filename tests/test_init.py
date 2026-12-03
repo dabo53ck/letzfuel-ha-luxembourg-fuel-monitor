@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.letzfuel_ha.const import DOMAIN
+
+from .ha_testing import MockConfigEntry
 
 
 async def test_remove_entry_deletes_its_stored_data(

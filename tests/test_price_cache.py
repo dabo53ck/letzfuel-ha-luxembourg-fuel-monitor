@@ -11,7 +11,6 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.letzfuel_ha.const import (
     DOMAIN,
@@ -25,6 +24,8 @@ from custom_components.letzfuel_ha.providers.base import ProviderParseError
 from custom_components.letzfuel_ha.statistics_import import (
     async_import_history_statistics,
 )
+
+from .ha_testing import MockConfigEntry
 
 PRICE = "sensor.letzfuel_ha_diesel_price"
 LAST_UPDATE = "sensor.letzfuel_ha_last_price_update"

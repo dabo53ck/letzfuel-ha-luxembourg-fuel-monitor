@@ -35,7 +35,10 @@ disallow_untyped_defs = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-addopts = "-q"
+asyncio_default_fixture_loop_scope = "function"
+# Recommended by Home Assistant's test package: lets Home Assistant set up
+# its httpx alias before respx is imported. Harmless with the old package.
+addopts = "-q -p no:respx"
 
 [tool.coverage.report]
 # Current coverage is ~93%; the floor is set a few points below that as a

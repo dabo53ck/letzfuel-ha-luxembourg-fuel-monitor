@@ -33,7 +33,10 @@ All notable changes to this project are documented here. The format follows
 - The README has new Setup, Troubleshooting, Known limitations and Removal
   sections. The issue forms ask which part is affected and label new issues
   by it.
-- Tests and CI: the tests also run weekly and use a current test harness.
+- Recipient form: the priority of the refuel recommendation sits above the
+  reminder and says it applies to both.
+- Tests and CI: the tests also run weekly and use Home Assistant's own test
+  package.
 
 ### Fixed
 
