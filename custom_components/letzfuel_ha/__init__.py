@@ -15,11 +15,13 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     BRAND_ICON_URL,
     DEFAULT_HISTORY_IMPORT_MONTHS,
+    DOMAIN,
     EVENT_AUTOMATION_RELOADED,
     LEGACY_OPT_UPDATE_INTERVAL_HOURS,
     OPT_HISTORY_IMPORT_ENABLED,
@@ -101,6 +103,14 @@ async def async_migrate_entry(hass: HomeAssistant, entry: LuxFuelConfigEntry) ->
 async def async_unload_entry(hass: HomeAssistant, entry: LuxFuelConfigEntry) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: LuxFuelConfigEntry) -> None:
+    """Delete what the entry kept in .storage, so a removal leaves nothing behind."""
+    # The coordinator keeps its state and the last known prices, the notifier
+    # what it has already sent; all three are keyed by the entry id.
+    for suffix in ("", ".prices", ".notifications"):
+        await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}{suffix}").async_remove()
 
 
 def _settings(entry: LuxFuelConfigEntry) -> tuple[dict[str, Any], dict[str, Any]]:

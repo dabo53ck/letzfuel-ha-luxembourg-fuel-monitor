@@ -43,6 +43,8 @@ All notable changes to this project are documented here. The format follows
   retrying its setup (#30). The last price update sensor has a new attribute
   `data_from_cache`, `last_fetch_success` turns `false`, and after 12 hours
   a repair issue appears.
+- Deleting the integration entry now also deletes its stored state, last
+  known prices and notification state.
 
 ## [v0.2.5] - 2026-11-24
 

@@ -544,7 +544,7 @@ cards:
 ## Removal
 
 1. **Settings → Devices & services → LëtzFuel HA**, three-dot menu →
-   **Delete**. The recipients go with it.
+   **Delete**. The recipients and the stored state of the entry go with it.
 2. Optional: uninstall **LëtzFuel HA** in HACS and restart Home Assistant.
 3. Optional: the imported price history stays in long-term statistics;
    **Developer tools → Statistics** offers to delete it once the sensors are
