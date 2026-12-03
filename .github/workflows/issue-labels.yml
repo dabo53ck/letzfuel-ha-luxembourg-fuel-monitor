@@ -1,0 +1,82 @@
+# Sets issue labels automatically. The same file is used in every repository.
+# - Area label from the "Which part ..." dropdown of the issue forms:
+#   "Setup (add, ...)" becomes "area: setup", "Documentation" becomes
+#   "documentation", "Not sure" sets nothing. An edited answer replaces the
+#   old area label.
+# - When the reporter answers an issue labelled "needs more info", that label
+#   is swapped for "needs triage", so the issue shows up for review again.
+# Type labels (bug, enhancement) and "needs triage" come from the forms.
+name: Issue labels
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+jobs:
+  area:
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set the area label from the issue form
+        uses: actions/github-script@v9
+        with:
+          # The issue text is only read here, never put into a shell command.
+          script: |
+            const body = context.payload.issue.body ?? "";
+            // Issue forms render each field as "### <label>" and the answer below it.
+            const match = body.match(/^### Which part (?:is affected|is this about)\?\s*\n+\s*(.+?)\s*$/m);
+            if (!match) return;
+            // The words in brackets only explain the option.
+            const area = match[1].replace(/\s*\(.*$/, "").trim().toLowerCase();
+            let wanted = null;
+            if (area === "documentation") {
+              wanted = "documentation";
+            } else if (area && !["not sure", "other", "_no response_"].includes(area)) {
+              wanted = `area: ${area}`;
+            }
+
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.issue.number;
+            const current = (context.payload.issue.labels ?? []).map((label) => label.name);
+
+            for (const name of current) {
+              if (name.startsWith("area: ") && name !== wanted) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number, name });
+              }
+            }
+            if (!wanted || current.includes(wanted)) return;
+
+            // Only use existing labels, so a renamed option does not create an
+            // unstyled label. labels_sync.py creates them from the forms.
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: wanted });
+            } catch (error) {
+              if (error.status === 404) {
+                core.warning(`Label "${wanted}" does not exist yet.`);
+                return;
+              }
+              throw error;
+            }
+            await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [wanted] });
+
+  reply:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      !github.event.issue.pull_request &&
+      github.event.comment.user.login == github.event.issue.user.login &&
+      contains(github.event.issue.labels.*.name, 'needs more info')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Swap "needs more info" for "needs triage"
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.issue.number;
+            await github.rest.issues.removeLabel({ owner, repo, issue_number, name: "needs more info" });
+            await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ["needs triage"] });

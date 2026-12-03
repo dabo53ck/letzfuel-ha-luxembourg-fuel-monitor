@@ -1,10 +1,10 @@
 # Changelog
 
-All notable changes to this project are documented here. The format loosely
-follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). SemVer,
-pre-release identifiers included (`0.0.1-beta`, …).
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
+[SemVer](https://semver.org/) with release candidates such as `v0.1.0-rc.1`.
 
-## [0.3.0] - unreleased
+## [Unreleased]
 
 ### Added
 
@@ -22,6 +22,19 @@ pre-release identifiers included (`0.0.1-beta`, …).
   smaller differences count as `no_change`, in both directions. Default 0,
   which keeps the previous behaviour.
 
+### Changed
+
+- **Action needed:** if your own automations wait for `awaiting_price` after
+  midnight, also allow `price_dropped`: on a day the price dropped the
+  recommendation now shows that instead.
+- The README no longer explains the move from the old notifications blueprint
+  (0.1.x). It stays in the
+  [README of 0.2.5](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/blob/v0.2.5/README.md#coming-from-the-blueprint).
+- The README has new Setup, Troubleshooting, Known limitations and Removal
+  sections. The issue forms ask which part is affected and label new issues
+  by it.
+- Tests and CI: the tests also run weekly and use a current test harness.
+
 ### Fixed
 
 - **petrol.lu outages.** While petrol.lu can't be reached or read, the
@@ -31,19 +44,12 @@ pre-release identifiers included (`0.0.1-beta`, …).
   `data_from_cache`, `last_fetch_success` turns `false`, and after 12 hours
   a repair issue appears.
 
+## [v0.2.5] - 2026-11-24
+
 ### Changed
 
-- If your own automations wait for `awaiting_price` after midnight, also allow
-  `price_dropped`: on a day the price dropped the recommendation now shows that
-  instead.
-
-### Documentation
-
-- The README no longer explains the move from the old notifications blueprint
-  (0.1.x). It stays in the
-  [README of 0.2.5](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/blob/v0.2.5/README.md#coming-from-the-blueprint).
-
-## [0.2.5] - 2026-11-24
+- README: install by searching for LëtzFuel HA in HACS or the Marketplace; the
+  HACS badge shows the default list.
 
 ### Removed
 
@@ -53,24 +59,19 @@ pre-release identifiers included (`0.0.1-beta`, …).
   repair issue still finds it. See
   [Coming from the blueprint](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/blob/v0.2.5/README.md#coming-from-the-blueprint).
 
-### Documentation
-
-- README: install by searching for LëtzFuel HA in HACS or the Marketplace; the
-  HACS badge shows the default list.
-
-## [0.2.4] - 2026-11-04
+## [v0.2.4] - 2026-11-04
 
 ### Added
 
 - **Marketplace category.** The integration is listed under "Local services"
   in the Marketplace that comes with Home Assistant 2026.11.
 
-### Documentation
+### Changed
 
 - README: the values of `direction` on the `price_tomorrow` sensor, the range
   of the trend window (3 to 90 days) and that only one instance can be added.
 
-## [0.2.3] - 2026-11-01
+## [v0.2.3] - 2026-11-01
 
 ### Fixed
 
@@ -79,7 +80,7 @@ pre-release identifiers included (`0.0.1-beta`, …).
   ID, so renaming a device or its notify entity no longer stops notifications.
   Thanks to @Gilles198705 for finding this.
 
-## [0.2.2] - 2026-10-27
+## [v0.2.2] - 2026-10-27
 
 ### Changed
 
@@ -88,7 +89,7 @@ pre-release identifiers included (`0.0.1-beta`, …).
   feed no longer delays tomorrow's price. The feed is always asked first; the
   backup only after it has answered.
 
-## [0.2.1] - 2026-10-19
+## [v0.2.1] - 2026-10-19
 
 ### Fixed
 
@@ -96,7 +97,7 @@ pre-release identifiers included (`0.0.1-beta`, …).
   is usually a person's name, so it is redacted along with the dashboard path,
   like the person, devices and presence entity already were.
 
-## [0.2.0] - 2026-10-18
+## [v0.2.0] - 2026-10-18
 
 > [!WARNING]
 > **Breaking change for notifications.** Notifications are now built into the
@@ -146,7 +147,7 @@ pre-release identifiers included (`0.0.1-beta`, …).
 - The one-off move of earlier evening check defaults to 18:00 (0.1.1) is
   gone, so a time you set yourself is never changed again.
 
-## [0.1.2] - 2026-10-02
+## [v0.1.2] - 2026-10-02
 
 ### Fixed
 
@@ -155,7 +156,33 @@ pre-release identifiers included (`0.0.1-beta`, …).
   different content and stopped, so no correction was sent. Re-import the
   blueprint.
 
-## [0.1.1] - 2026-10-02
+## [v0.1.1] - 2026-10-02
+
+### Added
+
+- **Corrections.** Once a price has been announced for a day, it stays until
+  petrol.lu publishes the official price for that day. If the two differ, the
+  new `letzfuel_ha_price_change_corrected` event fires, the same evening or
+  after midnight. The notifications blueprint sends it as a correction that
+  replaces the earlier notification on the phone, e.g.
+  `DIESEL: 2.095 €/L (no change) instead of 2.055 €/L`.
+- **Plausibility check** for announced prices: values more than 15 % away
+  from today's price, or dated more than a week ahead, are ignored.
+- **Repair issue** when the announcement feed has been unusable for 3 days in
+  a row, so a silent loss of the evening announcement gets noticed.
+- **Load spread across installs.** Each install shifts its evening and
+  midnight refreshes by a fixed offset of up to one minute, so installs
+  don't all query the sources at the same second.
+- **Diagnostics** show, per announcement source, when it was last checked,
+  the newest date it listed and the outcome (`announced`, `nothing_future`,
+  `implausible`, `inconsistent`, `error`, or `standby` for the backup while
+  it isn't needed), plus since when the feed has been unusable.
+
+### Changed
+
+- The update interval is no longer an option: the regular refresh runs every
+  6 hours, next to the evening and midnight checks. A stored value is
+  dropped.
 
 ### Fixed
 
@@ -197,33 +224,7 @@ pre-release identifiers included (`0.0.1-beta`, …).
 - The "prices are out of date" repair issue no longer claims the source cannot
   be refreshed.
 
-### Added
-
-- **Corrections.** Once a price has been announced for a day, it stays until
-  petrol.lu publishes the official price for that day. If the two differ, the
-  new `letzfuel_ha_price_change_corrected` event fires, the same evening or
-  after midnight. The notifications blueprint sends it as a correction that
-  replaces the earlier notification on the phone, e.g.
-  `DIESEL: 2.095 €/L (no change) instead of 2.055 €/L`.
-- **Plausibility check** for announced prices: values more than 15 % away
-  from today's price, or dated more than a week ahead, are ignored.
-- **Repair issue** when the announcement feed has been unusable for 3 days in
-  a row, so a silent loss of the evening announcement gets noticed.
-- **Load spread across installs.** Each install shifts its evening and
-  midnight refreshes by a fixed offset of up to one minute, so installs
-  don't all query the sources at the same second.
-- **Diagnostics** show, per announcement source, when it was last checked,
-  the newest date it listed and the outcome (`announced`, `nothing_future`,
-  `implausible`, `inconsistent`, `error`, or `standby` for the backup while
-  it isn't needed), plus since when the feed has been unusable.
-
-### Changed
-
-- The update interval is no longer an option: the regular refresh runs every
-  6 hours, next to the evening and midnight checks. A stored value is
-  dropped.
-
-## [0.1.0] - 2026-09-24
+## [v0.1.0] - 2026-09-24
 
 ### Added
 
@@ -238,7 +239,7 @@ pre-release identifiers included (`0.0.1-beta`, …).
 - **Live countdown to midnight is no longer marked experimental**, confirmed
   working on both iOS (Live Activity) and Android (Live Update).
 
-## [0.0.3-beta] - 2026-09-20
+## [v0.0.3-beta] - 2026-09-20
 
 ### Added
 
@@ -255,7 +256,7 @@ pre-release identifiers included (`0.0.1-beta`, …).
   are shorter in all four languages.
 - README: added a release-version badge, first in the badge row at the top.
 
-## [0.0.2-beta] - 2026-09-16
+## [v0.0.2-beta] - 2026-09-16
 
 ### Added
 
@@ -293,7 +294,7 @@ pre-release identifiers included (`0.0.1-beta`, …).
   a "-0.0 ct/L" notification on a day only SP95/SP98 actually changed.
   Closes #10.
 
-## [0.0.1-beta] - 2026-09-12
+## [v0.0.1-beta] - 2026-09-12
 
 ### Added
 
@@ -340,13 +341,6 @@ pre-release identifiers included (`0.0.1-beta`, …).
   announced-price lookup and rely on petrol.lu alone. A failure of the
   announcement feed is logged once and otherwise ignored; it never breaks the petrol.lu update.
 
-### Removed
-
-- **Quiet hours** (blueprint v4): the whole section and every type's "Ignore
-  quiet hours" toggle. Re-importing over an earlier version just drops
-  whatever you had set there; use Home Assistant's own automation
-  conditions if you need time-window suppression.
-
 ### Changed
 
 - **Blueprint versioning now follows the integration's release number**
@@ -382,6 +376,17 @@ pre-release identifiers included (`0.0.1-beta`, …).
   being derived from the translated entity name. This lets the blueprint and
   the docs reference entities by a fixed id in any language. Existing
   installations keep the entity IDs already stored in their registry.
+- petrol.lu remains the source of truth for the current price, the full history
+  and the statistics backfill. The announcement feed is used only for the
+  announced next-day price, which it publishes incl. VAT only (the excl.-VAT figure for that one
+  point is derived at the 17 % LU rate).
+
+### Removed
+
+- **Quiet hours** (blueprint v4): the whole section and every type's "Ignore
+  quiet hours" toggle. Re-importing over an earlier version just drops
+  whatever you had set there; use Home Assistant's own automation
+  conditions if you need time-window suppression.
 
 ### Fixed
 
@@ -400,10 +405,3 @@ pre-release identifiers included (`0.0.1-beta`, …).
   `price_tomorrow`, the refuel recommendation, `letzfuel_ha_price_change_announced`)
   never fired. The integration now also reads an announcement feed, which
   carries the next-day price from ~18:00 the evening before, and folds it into petrol.lu's history.
-
-### Notes
-
-- petrol.lu remains the source of truth for the current price, the full history
-  and the statistics backfill. The announcement feed is used only for the
-  announced next-day price, which it publishes incl. VAT only (the excl.-VAT figure for that one
-  point is derived at the 17 % LU rate).

@@ -7,9 +7,11 @@
 
 **Luxembourg's regulated maximum fuel prices, trends and refuelling insights for Home Assistant.**
 
-[![Release][release-badge]][release-url] &nbsp; [![HACS][hacs-badge]][hacs-url] &nbsp; [![Validate][validate-badge]][validate-url] &nbsp; [![Tests][tests-badge]][tests-url]
-
-[Features](#features) · [Installation](#installation) · [Notifications](#notifications) · [Configuration](#configuration) · [Entities](#entity-reference) · [Services](#services) · [Events](#events) · [Statistics](#30-day-average-month-high--low-and-derivative-trend) · [Screenshots](#screenshots)
+[![Release](https://img.shields.io/github/v/release/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor?label=release)](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/releases)
+[![HACS](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
+[![Validate](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/validate.yml/badge.svg)](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/validate.yml)
+[![Tests](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/tests.yml/badge.svg)](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 </div>
 
@@ -24,22 +26,6 @@ answers:
 - **A new price was published for tomorrow: should I refuel tonight or wait?**
 - What would a full tank cost me right now? What about just topping up?
 - How much did the latest price change add to the cost of a full tank?
-
-### Data sources
-
-Prices come from the official maximum-price table published by
-[petrol.lu](https://www.petrol.lu/en/official-prices/) (Groupement Pétrolier
-Luxembourgeois, GPL): today's price,
-the full history and the statistics backfill.
-
-petrol.lu usually adds the next day's price only late in the evening. To tell
-you about a change in time, the integration also checks a public announcement
-feed for **tomorrow's price** (nothing else is taken from it). The feed is only
-trusted while it agrees with petrol.lu on today's price; if it is unusable, or
-still has nothing for tomorrow from 18:15, a backup feed is asked too (always
-after the feed has answered). Implausible values are ignored, and petrol.lu
-always has the final say: if its official price turns out different from what
-was announced, a correction follows. You can turn this off in the options.
 
 > [!NOTE]
 > **Not affiliated** with the GPL, petrol.lu, any other data source or the
@@ -61,7 +47,7 @@ was announced, a correction follows. You can turn this off in the options.
 | **Events** | `letzfuel_ha_price_change_announced`, `letzfuel_ha_price_change_corrected` and `letzfuel_ha_price_changed` for automations |
 | **Notifications** | built in: one recipient per person or device, a priority per type, a morning reminder after a price drop, 6 languages, presence gate; a separate [LëtzFuel HA Blueprint](https://github.com/dabo53ck/letzfuel-ha-blueprint) for refuel reminders and your own actions and texts |
 | **Vehicle analytics** | full-tank / refill / cost-change sensors (when a tank size is set); fuel level from a live `number` slider or read from another entity |
-| **Services** | `calculate_fill_cost`, `calculate_trip_cost` (response services), `send_notification` |
+| **Actions** | `calculate_fill_cost`, `calculate_trip_cost` (with a response), `send_notification` |
 | **History** | On setup, past prices are imported into Home Assistant long-term statistics |
 | **Robustness** | Keeps the last known prices while petrol.lu is down, also across a restart; diagnostics; repair issues when the source is down for 12 hours, stale or unparseable, the announcement feed is unusable, or notifications would arrive twice |
 | **i18n** | English, French, German, Luxembourgish, Portuguese, Italian |
@@ -70,7 +56,8 @@ was announced, a correction follows. You can turn this off in the options.
 
 ## Requirements
 
-Home Assistant **2026.7** or newer.
+- Home Assistant **2026.7** or newer
+- Internet access to petrol.lu
 
 Only one instance can be added.
 
@@ -83,12 +70,78 @@ Only one instance can be added.
 1. Search for **LëtzFuel HA** in HACS (the **Marketplace** from Home Assistant
    2026.11), or click the button above.
 2. Install **LëtzFuel HA** and restart Home Assistant.
-3. **Settings → Devices and services → Add Integration → LëtzFuel HA**.
 
 ### Manual
 
 Copy `custom_components/letzfuel_ha` into your Home Assistant `config/custom_components`
 directory and restart.
+
+---
+
+## Setup
+
+[![Open your Home Assistant instance and start setting up LëtzFuel HA.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=letzfuel_ha)
+
+1. **Settings → Devices & services → Add integration → LëtzFuel HA**, or click
+   the button above.
+2. **Fuels**: choose which fuels to track (Diesel, SP95/E10, SP98) and which
+   one is your *primary* fuel (used by the recommendation and vehicle sensors).
+   The primary fuel must be one of the tracked fuels.
+3. **Vehicle (optional)**: set your tank size to unlock the cost sensors, then
+   choose where the current fuel level comes from:
+   - **Manual**: a starting level here, then adjust it live from the
+     `number.*_current_fuel_level` slider (put it on a dashboard). The level
+     survives restarts, so you only nudge it after driving or refuelling.
+   - **From another entity**: pick an entity whose state is the tank fill level
+     as a percentage (0-100). The slider is not created in this mode.
+     See [Reading the fuel level from another entity](#reading-the-fuel-level-from-another-entity).
+4. Optional: add recipients for the notifications (see [Notifications](#notifications)).
+
+---
+
+## Configuration
+
+All configuration is through the UI.
+
+> [!NOTE]
+> Prices refresh every 6 hours, plus the evening check and a refresh just after
+> midnight.
+
+**Options** (⚙️ on the integration card) let you change everything below without
+re-adding the integration. Tank size and fuel level source are on the **Vehicle**
+page, everything else on **General**:
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| Evening check time | 18:00 | Extra refresh to catch the publication; while nothing has been announced yet it retries every **3-6 min** (random) for up to an hour, then every **20-30 min** (random) until midnight |
+| Fetch tomorrow's announced price | on | Also ask the announcement feed (or its backup) for the next-day price, so it shows up in the evening. Implausible values are ignored. Turn off to rely on petrol.lu alone. |
+| Minimum difference for the refuel recommendation | 0 €/L | Smaller differences between today's and tomorrow's price count as `no_change`, in both directions; a smaller drop does not show as `price_dropped`. 0 = any change |
+| Trend window | 14 days | Sample window for the trend sensors, 3 to 90 days |
+| Price display | Incl. VAT | Show prices with or without VAT; also used for the imported price history |
+| Tracked fuels / primary fuel | all / Diesel | The primary fuel must be one of the tracked fuels |
+| Tank size | - | Enables the vehicle sensors |
+| Fuel level source | Manual | *Manual* = the `number.*_current_fuel_level` slider; *From another entity* = read it live from the entity below |
+| Fuel level entity | - | The entity whose state is the fill level in **percent (0-100)**. Only used when the source is *From another entity* |
+| Import price history | on | Backfill long-term statistics |
+| History import depth | 12 months | How far back to import |
+
+---
+
+## Data sources
+
+Prices come from the official maximum-price table published by
+[petrol.lu](https://www.petrol.lu/en/official-prices/) (Groupement Pétrolier
+Luxembourgeois, GPL): today's price,
+the full history and the statistics backfill.
+
+petrol.lu usually adds the next day's price only late in the evening. To tell
+you about a change in time, the integration also checks a public announcement
+feed for **tomorrow's price** (nothing else is taken from it). The feed is only
+trusted while it agrees with petrol.lu on today's price; if it is unusable, or
+still has nothing for tomorrow from 18:15, a backup feed is asked too (always
+after the feed has answered). Implausible values are ignored, and petrol.lu
+always has the final say: if its official price turns out different from what
+was announced, a correction follows. You can turn this off in the options.
 
 ---
 
@@ -101,7 +154,7 @@ threshold. Every type except the live countdown has its own priority
 (including *critical* to bypass Do Not Disturb); all but the evening
 announcement start switched off. Six languages, and an optional presence gate.
 
-**Set it up:** Settings → Devices and services → LëtzFuel HA → **Add
+**Set it up:** Settings → Devices & services → LëtzFuel HA → **Add
 recipient**. Give the recipient a name and pick a Home Assistant person: the
 notifications then go to that person's phones and tablets with the Home
 Assistant Companion app. Add other devices, for example a shared tablet, or pick
@@ -139,7 +192,7 @@ different notifications; each can be edited or deleted on its own. See the
   recommendation and the live countdown about the old price are removed;
   "New price in effect" stays.
 
-<img src="docs/live-activity.jpg" alt="iOS Lock Screen: a Live Activity counting down to midnight above the critical refuel recommendation with the full-tank saving and the price announced for tomorrow" width="320">
+<img src="docs/images/live-activity.jpg" alt="iOS Lock Screen: a Live Activity counting down to midnight above the critical refuel recommendation with the full-tank saving and the price announced for tomorrow" width="320">
 
 For refuel reminders or your own actions (Telegram, scripts, lights), import the
 [LëtzFuel HA Blueprint](https://github.com/dabo53ck/letzfuel-ha-blueprint). It
@@ -176,46 +229,6 @@ automation:
 ```
 
 </details>
-
----
-
-## Configuration
-
-All configuration is through the UI.
-
-1. **Fuels**: choose which fuels to track (Diesel, SP95/E10, SP98) and which
-   one is your *primary* fuel (used by the recommendation and vehicle sensors).
-   The primary fuel must be one of the tracked fuels.
-2. **Vehicle (optional)**: set your tank size to unlock the cost sensors, then
-   choose where the current fuel level comes from:
-   - **Manual**: a starting level here, then adjust it live from the
-     `number.*_current_fuel_level` slider (put it on a dashboard). The level
-     survives restarts, so you only nudge it after driving or refuelling.
-   - **From another entity**: pick an entity whose state is the tank fill level
-     as a percentage (0-100). The slider is not created in this mode.
-     See [Reading the fuel level from another entity](#reading-the-fuel-level-from-another-entity).
-
-> [!NOTE]
-> Prices refresh every 6 hours, plus the evening check and a refresh just after
-> midnight.
-
-**Options** (⚙️ on the integration card) let you change everything below without
-re-adding the integration. Tank size and fuel level source are on the **Vehicle**
-page, everything else on **General**:
-
-| Setting | Default | Notes |
-| --- | --- | --- |
-| Evening check time | 18:00 | Extra refresh to catch the publication; while nothing has been announced yet it retries every **3-6 min** (random) for up to an hour, then every **20-30 min** (random) until midnight |
-| Fetch tomorrow's announced price | on | Also ask the announcement feed (or its backup) for the next-day price, so it shows up in the evening. Implausible values are ignored. Turn off to rely on petrol.lu alone. |
-| Minimum difference for the refuel recommendation | 0 €/L | Smaller differences between today's and tomorrow's price count as `no_change`, in both directions; a smaller drop does not show as `price_dropped`. 0 = any change |
-| Trend window | 14 days | Sample window for the trend sensors, 3 to 90 days |
-| Price display | Incl. VAT | Show prices with or without VAT; also used for the imported price history |
-| Tracked fuels / primary fuel | all / Diesel | The primary fuel must be one of the tracked fuels |
-| Tank size | - | Enables the vehicle sensors |
-| Fuel level source | Manual | *Manual* = the `number.*_current_fuel_level` slider; *From another entity* = read it live from the entity below |
-| Fuel level entity | - | The entity whose state is the fill level in **percent (0-100)**. Only used when the source is *From another entity* |
-| Import price history | on | Backfill long-term statistics |
-| History import depth | 12 months | How far back to import |
 
 ---
 
@@ -292,7 +305,7 @@ Typical sources (`sensor`, `number` and `input_number` entities are offered):
 - **A connected-car integration's tank sensor**: most of them expose the
   fill level as a percentage (e.g. `sensor.<car>_fuel_level`).
 - **An `input_number` helper** you keep up to date yourself or from an
-  automation (Settings → Devices and services → Helpers → *Number*).
+  automation (Settings → Devices & services → Helpers → *Number*).
 - **A template sensor** converting an absolute-litres reading to a percentage:
 
   ```yaml
@@ -310,7 +323,7 @@ Typical sources (`sensor`, `number` and `input_number` entities are offered):
 
 ---
 
-## Services
+## Actions
 
 ### `letzfuel_ha.calculate_fill_cost`
 
@@ -449,23 +462,23 @@ or [Derivative helper](https://www.home-assistant.io/integrations/derivative/) o
 Current price, refuel advice and trend at a glance, with a price-history graph.
 See the [dashboard card YAML](#dashboard-card-yaml) below to build this.
 
-![Dashboard: Diesel price, refuel advice, trend, and a price history graph](docs/dashboard.png)
+![Dashboard: Diesel price, refuel advice, trend, and a price history graph](docs/images/dashboard.png)
 
 ### Options
 
 The options have two pages, **General** and **Vehicle**.
 
-<img src="docs/options-menu.png" alt="Options: choose General or Vehicle" width="460">
+<img src="docs/images/options-menu.png" alt="Options: choose General or Vehicle" width="460">
 
-<img src="docs/options-general.png" alt="General options: evening check time, announcements, minimum difference for the refuel recommendation, trend window, price display, tracked fuels, primary fuel, history import" width="460">
+<img src="docs/images/options-general.png" alt="General options: evening check time, announcements, minimum difference for the refuel recommendation, trend window, price display, tracked fuels, primary fuel, history import" width="460">
 
-<img src="docs/options-vehicle.png" alt="Vehicle options: tank size, fuel level source, fuel level entity" width="460">
+<img src="docs/images/options-vehicle.png" alt="Vehicle options: tank size, fuel level source, fuel level entity" width="460">
 
 ### Add a recipient
 
 One recipient per person or device, with one collapsible section per notification type.
 
-<img src="docs/recipient.png" alt="Add recipient: name, person, devices, notification language, tap target and one section per notification type" width="460">
+<img src="docs/images/recipient.png" alt="Add recipient: name, person, devices, notification language, tap target and one section per notification type" width="460">
 
 ### Dashboard card YAML
 
@@ -497,16 +510,46 @@ cards:
 
 ---
 
+## Troubleshooting
+
+- **Prices don't change and `last_fetch_success` is `false`:** petrol.lu can't
+  be reached or read. The last known prices stay (`data_from_cache` is `true`)
+  and the integration tries again on its own; after 12 hours a repair issue
+  appears. Check whether [petrol.lu](https://www.petrol.lu/en/official-prices/)
+  opens in a browser.
+- **Setup keeps retrying right after installing:** a fresh install has no
+  saved prices yet and waits until petrol.lu answers. Nothing to do; it
+  finishes by itself.
+- **Tomorrow's price only shows up late in the evening:** the announcement
+  feed was unusable, or *Fetch tomorrow's announced price* is off (see
+  [Configuration](#configuration)). After 3 days a repair issue says so.
+- **A notification arrives twice:** an automation from the old notifications
+  blueprint (0.1.x) still runs. A repair issue under **Settings → Repairs**
+  names it and turns it off.
+- **Diagnostics:** **Settings → Devices & services → LëtzFuel HA**, three-dot
+  menu → **Download diagnostics**. Recipient names, their devices and persons,
+  the fuel level entity and the tap target are removed from the file.
+- **Debug logging:** enable it on the integration entry, or add
+  `custom_components.letzfuel_ha: debug` under `logger:` → `logs:` in
+  `configuration.yaml`. The log shows each fetch, the announcement feeds and
+  the notifications sent; it names your notify services and devices.
+
+## Known limitations
+
+- The prices are the official **maximum** prices. Many stations charge exactly
+  that, some less; always check the price at the pump.
+- Only one instance can be added.
+- A fresh install while petrol.lu is down waits for petrol.lu before it starts.
+
+## Removal
+
+1. **Settings → Devices & services → LëtzFuel HA**, three-dot menu →
+   **Delete**. The recipients go with it.
+2. Optional: uninstall **LëtzFuel HA** in HACS and restart Home Assistant.
+3. Optional: the imported price history stays in long-term statistics;
+   **Developer tools → Statistics** offers to delete it once the sensors are
+   gone.
+
 ## License
 
 [MIT](LICENSE)
-
-<!-- badges -->
-[release-badge]: https://img.shields.io/github/v/release/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor?label=release
-[release-url]: https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/releases
-[hacs-badge]: https://img.shields.io/badge/HACS-Default-41BDF5.svg
-[hacs-url]: https://github.com/hacs/integration
-[validate-badge]: https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/validate.yml/badge.svg
-[validate-url]: https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/validate.yml
-[tests-badge]: https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/tests.yml/badge.svg
-[tests-url]: https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/tests.yml
