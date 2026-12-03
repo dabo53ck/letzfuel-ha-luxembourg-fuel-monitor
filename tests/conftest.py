@@ -113,9 +113,12 @@ def mock_petrol_lu(
         backup_status: int = 200,
         sheet_payload: dict | None = None,
         sheet_status: int = 200,
+        petrol_status: int = 200,
     ) -> None:
         aioclient_mock.clear_requests()
-        aioclient_mock.get(SOURCE_URL, text=build_petrol_lu_html(entries))
+        aioclient_mock.get(
+            SOURCE_URL, status=petrol_status, text=build_petrol_lu_html(entries)
+        )
         # Backup announcement feed: default to "no change announced" (date = today)
         # so tests that don't care about it are unaffected.
         aioclient_mock.get(

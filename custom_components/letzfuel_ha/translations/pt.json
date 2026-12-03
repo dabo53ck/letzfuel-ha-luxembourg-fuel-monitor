@@ -282,6 +282,10 @@
       "title": "Os preços dos combustíveis estão desatualizados",
       "description": "O preço mais recente publicado tem {age_days} dias. A fonte pode ter deixado de publicar ou ter mudado. Verifique a página de preços e os registos da integração."
     },
+    "source_unavailable": {
+      "title": "Os preços dos combustíveis não podem ser atualizados",
+      "description": "A fonte dos preços não responde desde {since}. Entretanto, são mostrados os últimos preços conhecidos, que voltam a ser atualizados assim que a fonte estiver disponível. Se isto durar vários dias, verifique os registos da integração."
+    },
     "parse_error": {
       "title": "Não é possível ler a fonte dos preços de combustível",
       "description": "A página de preços foi acedida, mas não pôde ser analisada ({error}). A estrutura da página pode ter mudado. Por favor, abra uma issue."

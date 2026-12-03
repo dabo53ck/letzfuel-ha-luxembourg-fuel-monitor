@@ -282,6 +282,10 @@
       "title": "D'Pëtrolspräisser sinn net méi aktuell",
       "description": "De läschte verëffentlechte Präis ass {age_days} Deeg al. D'Source verëffentlecht vläicht näischt méi oder huet sech geännert. Iwwerpréift d'Präissäit an d'Logbicher vun der Integratioun."
     },
+    "source_unavailable": {
+      "title": "D'Pëtrolspräisser kënnen net aktualiséiert ginn",
+      "description": "D'Quell vun de Präisser äntwert zënter {since} net. Bis dohinner ginn déi lescht bekannte Präisser gewisen; si ginn erëm aktualiséiert, soubal d'Quell erëm erreechbar ass. Wann dat e puer Deeg dauert, iwwerpréift d'Logbicher vun der Integratioun."
+    },
     "parse_error": {
       "title": "D'Source fir d'Pëtrolspräisser kann net gelies ginn",
       "description": "D'Präissäit gouf erreecht, mä konnt net analyséiert ginn ({error}). D'Layout vun der Säit huet sech vläicht geännert. Maacht wgl. en Issue op."

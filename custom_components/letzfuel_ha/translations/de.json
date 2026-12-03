@@ -282,6 +282,10 @@
       "title": "Kraftstoffpreise sind veraltet",
       "description": "Der neueste veröffentlichte Preis ist {age_days} Tage alt. Die Quelle veröffentlicht möglicherweise nichts mehr oder hat sich geändert. Prüfen Sie die Preisseite und die Integrationsprotokolle."
     },
+    "source_unavailable": {
+      "title": "Kraftstoffpreise können nicht aktualisiert werden",
+      "description": "Die Preisquelle antwortet seit {since} nicht. Bis dahin werden die zuletzt bekannten Preise angezeigt; sie werden wieder aktualisiert, sobald die Quelle erreichbar ist. Dauert das mehrere Tage, prüfen Sie die Integrationsprotokolle."
+    },
     "parse_error": {
       "title": "Preisquelle kann nicht gelesen werden",
       "description": "Die Preisseite wurde erreicht, konnte aber nicht ausgewertet werden ({error}). Möglicherweise hat sich das Seitenlayout geändert. Bitte einen Fehlerbericht öffnen."

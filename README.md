@@ -63,7 +63,7 @@ was announced, a correction follows. You can turn this off in the options.
 | **Vehicle analytics** | full-tank / refill / cost-change sensors (when a tank size is set); fuel level from a live `number` slider or read from another entity |
 | **Services** | `calculate_fill_cost`, `calculate_trip_cost` (response services), `send_notification` |
 | **History** | On setup, past prices are imported into Home Assistant long-term statistics |
-| **Robustness** | Diagnostics; repair issues when the source is stale or unparseable, the announcement feed is unusable, or notifications would arrive twice |
+| **Robustness** | Keeps the last known prices while petrol.lu is down, also across a restart; diagnostics; repair issues when the source is down for 12 hours, stale or unparseable, the announcement feed is unusable, or notifications would arrive twice |
 | **i18n** | English, French, German, Luxembourgish, Portuguese, Italian |
 
 ---
@@ -249,7 +249,7 @@ These are the entity ID slugs; the services take `diesel` / `sp95` / `sp98`.
 | --- | --- | --- |
 | `binary_sensor.*_price_change_pending` | `on` when a differing next-day price is published | `affected_fuels`, `deltas`, `effective_date` |
 | `sensor.*_refuel_recommendation` | `refuel_today` / `wait` / `no_change` / `price_dropped` / `awaiting_price` | `primary_fuel`, `today_price`, `tomorrow_price`, `delta`, `potential_saving_full_tank`, `previous_price`, `price_drop`, `drops_in_a_row` |
-| `sensor.*_last_price_update` | timestamp the current price took effect | `last_fetch_success`, `fetched_at`, `source`, `source_url` |
+| `sensor.*_last_price_update` | timestamp the current price took effect | `last_fetch_success`, `data_from_cache`, `fetched_at`, `source`, `source_url` |
 | `sensor.*_days_since_last_change` *(disabled by default)* | integer days | - |
 
 `price_dropped` replaces `awaiting_price` on a day the price dropped (by at
@@ -257,6 +257,13 @@ least the minimum difference), from just after midnight until tomorrow's price
 is known. `previous_price` is the price before today's, `price_drop` how much
 cheaper today's price is (only on the day it dropped), `drops_in_a_row` how
 many price changes in a row, up to today, were drops.
+
+If petrol.lu can't be reached or read, the integration keeps showing the last
+known prices, also after a restart, and tries again on its usual schedule.
+Meanwhile `last_fetch_success` is `false`, `data_from_cache` is `true` and
+`fetched_at` says when those prices were fetched. After 12 hours a repair
+issue appears; it goes away once petrol.lu answers again. Only a fresh
+install, with no prices saved yet, waits for petrol.lu before it starts.
 
 `potential_saving_full_tank` is the difference between today's and tomorrow's
 announced price, as an absolute value, times the tank size; empty without a

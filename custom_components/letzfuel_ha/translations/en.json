@@ -282,6 +282,10 @@
       "title": "Fuel prices are out of date",
       "description": "The newest published price is {age_days} days old. The source may have stopped publishing or has changed. Check the price page and the integration logs."
     },
+    "source_unavailable": {
+      "title": "Fuel prices can't be updated",
+      "description": "The price source has not answered since {since}. The last known prices are shown meanwhile and update again as soon as the source is back. If this lasts for days, check the integration logs."
+    },
     "parse_error": {
       "title": "Cannot read the fuel price source",
       "description": "The price page was reached but could not be parsed ({error}). The page layout may have changed. Please open an issue."

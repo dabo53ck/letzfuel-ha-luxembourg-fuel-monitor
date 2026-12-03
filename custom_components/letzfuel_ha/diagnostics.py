@@ -75,6 +75,11 @@ async def async_get_config_entry_diagnostics(
                 if coordinator.primary_broken_since
                 else None
             ),
+            "source_failing_since": (
+                coordinator.source_failing_since.isoformat()
+                if coordinator.source_failing_since
+                else None
+            ),
         },
         "announcement_sources": dict(coordinator.announcement_status),
         # A recipient's title is usually a person's name.

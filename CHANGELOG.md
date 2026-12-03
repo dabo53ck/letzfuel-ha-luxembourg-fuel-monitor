@@ -22,6 +22,15 @@ pre-release identifiers included (`0.0.1-beta`, …).
   smaller differences count as `no_change`, in both directions. Default 0,
   which keeps the previous behaviour.
 
+### Fixed
+
+- **petrol.lu outages.** While petrol.lu can't be reached or read, the
+  integration keeps the last known prices instead of making the sensors
+  unavailable, and a restart during the outage no longer leaves it stuck
+  retrying its setup (#30). The last price update sensor has a new attribute
+  `data_from_cache`, `last_fetch_success` turns `false`, and after 12 hours
+  a repair issue appears.
+
 ### Changed
 
 - If your own automations wait for `awaiting_price` after midnight, also allow

@@ -98,6 +98,9 @@ MAX_TREND_WINDOW_DAYS: Final = 90
 RECENT_HISTORY_DAYS: Final = 120
 #: A newest price older than this many days raises a repair issue.
 STALE_AFTER_DAYS: Final = 14
+#: Raise a repair issue once the price source has failed for this many hours
+#: (the last known prices are used meanwhile).
+SOURCE_UNAVAILABLE_ISSUE_HOURS: Final = 12
 
 # --- Announcement plausibility ---------------------------------------------
 #: Announced prices further ahead than this (days) are ignored.
@@ -152,6 +155,7 @@ EVENT_PRICE_CHANGE_CORRECTED: Final = f"{DOMAIN}_price_change_corrected"
 ISSUE_STALE_DATA: Final = "stale_data"
 ISSUE_PARSE_ERROR: Final = "parse_error"
 ISSUE_ANNOUNCEMENTS_UNAVAILABLE: Final = "announcements_unavailable"
+ISSUE_SOURCE_UNAVAILABLE: Final = "source_unavailable"
 #: A recipient exists while an automation from one of the
 #: notifications blueprints is still on, so every notification comes twice.
 ISSUE_DUPLICATE_NOTIFICATIONS: Final = "duplicate_notifications"

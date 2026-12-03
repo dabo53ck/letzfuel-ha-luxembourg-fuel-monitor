@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, UNIT_EUR_PER_LITER
 from .coordinator import LuxFuelCoordinator
 from .models import PricePoint
+from .providers.base import ProviderError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,6 +39,12 @@ async def async_import_history_statistics(
         return
     try:
         await _async_import(hass, coordinator, months)
+    except ProviderError as err:
+        # The source is down (or its page changed); the coordinator already
+        # reports that. The import runs again on the next start.
+        _LOGGER.warning(
+            "Price history not imported, %s: %s", coordinator.provider.name, err
+        )
     except Exception:
         _LOGGER.exception("Historical statistics import failed")
 

@@ -282,6 +282,10 @@
       "title": "I prezzi dei carburanti non sono aggiornati",
       "description": "Il prezzo pubblicato più recente ha {age_days} giorni. La fonte potrebbe aver smesso di pubblicare o essere cambiata. Controlla la pagina dei prezzi e i log dell'integrazione."
     },
+    "source_unavailable": {
+      "title": "I prezzi dei carburanti non possono essere aggiornati",
+      "description": "La fonte dei prezzi non risponde dal {since}. Nel frattempo vengono mostrati gli ultimi prezzi noti, che si aggiorneranno non appena la fonte sarà di nuovo disponibile. Se dura diversi giorni, controlla i log dell'integrazione."
+    },
     "parse_error": {
       "title": "Impossibile leggere la fonte dei prezzi del carburante",
       "description": "La pagina dei prezzi è stata raggiunta ma non è stato possibile analizzarla ({error}). La struttura della pagina potrebbe essere cambiata: apri una issue."
