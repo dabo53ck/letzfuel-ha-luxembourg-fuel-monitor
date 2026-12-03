@@ -162,7 +162,9 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
         """Load persisted change-detection state before the first refresh."""
         self._last_seen = await self._store.async_load() or {}
         self._cache_saved = await self._prices_store.async_load()
-        self._cache = _cache_from_store(self._cache_saved)
+        self._cache = _cache_from_store(self._cache_saved) or _cache_from_last_seen(
+            self._last_seen
+        )
         await self.notifier.async_load()
 
     async def async_shutdown(self) -> None:
@@ -967,6 +969,45 @@ def _as_float(value: Any) -> float | None:
         return float(value)
     except TypeError, ValueError:
         return None
+
+
+def _cache_from_last_seen(
+    last_seen: dict[str, Any],
+) -> tuple[datetime, list[PricePoint]] | None:
+    """The last prices seen, for an update from a version that saved no rows.
+
+    Without it, updating while the provider is down would leave the entry
+    retrying its setup. These rows have no history, so change and trend wait
+    for the provider; they are never written to the prices store.
+    """
+    points: list[PricePoint] = []
+    for key, seen in last_seen.items():
+        for date_key, price_key in (
+            ("current_date", "current_price"),
+            ("upcoming_date", "upcoming_price"),
+        ):
+            raw_date, raw_price = seen.get(date_key), seen.get(price_key)
+            if not raw_date or raw_price is None:
+                continue
+            try:
+                incl = Decimal(str(raw_price))
+                points.append(
+                    PricePoint(
+                        effective_date=date.fromisoformat(raw_date),
+                        fuel=FuelType(key),
+                        price_incl_vat=incl,
+                        price_excl_vat=(incl / VAT_DIVISOR).quantize(Decimal("0.0001")),
+                    )
+                )
+            except TypeError, ValueError, ArithmeticError:
+                continue
+    today = dt_util.now().date()
+    past = [p.effective_date for p in points if p.effective_date <= today]
+    if not past:
+        return None
+    # No fetch time was saved; the day of the newest current price is the
+    # closest honest value.
+    return dt_util.as_utc(dt_util.start_of_local_day(max(past))), points
 
 
 def _cache_from_store(

@@ -27,6 +27,6 @@ done
 ```
 
 The `logo` PNGs use whatever bold sans the renderer finds (the SVG asks for
-Bricolage Grotesque, then falls back), fine for the README / HACS card. For a
-`home-assistant/brands` PR (only needed for the public HACS store),
+Bricolage Grotesque, then falls back), fine for the README / Marketplace (HACS) card. For a
+`home-assistant/brands` PR (only needed for the public Marketplace (HACS) catalog),
 convert the `<text>` to outlines first (Inkscape: *Path → Object to Path*).

@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [v0.3.0-rc.3] - 2026-12-03
+
+### Changed
+
+- The README uses the new name Marketplace (HACS), with install and removal
+  steps for its new place under **Settings → Marketplace**.
+
+### Fixed
+
+- **Updating during a petrol.lu outage.** Updating from an earlier version
+  while petrol.lu is down no longer leaves the integration retrying its
+  setup: it starts with the last prices it had seen (#30). Change and trend
+  follow once petrol.lu answers again.
+
 ## [v0.3.0-rc.2] - 2026-12-03
 
 ### Added

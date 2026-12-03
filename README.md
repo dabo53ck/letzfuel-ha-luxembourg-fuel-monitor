@@ -8,7 +8,7 @@
 **Luxembourg's regulated maximum fuel prices, trends and refuelling insights for Home Assistant.**
 
 [![Release](https://img.shields.io/github/v/release/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor?label=release)](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/releases)
-[![HACS](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
+[![Marketplace (HACS)](https://img.shields.io/badge/Marketplace%20%28HACS%29-Catalog-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace/)
 [![Validate](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/validate.yml/badge.svg)](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/validate.yml)
 [![Tests](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/tests.yml/badge.svg)](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -63,13 +63,16 @@ Only one instance can be added.
 
 ## Installation
 
-### HACS (recommended)
+### Marketplace (HACS), recommended
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=dabo53ck&repository=letzfuel-ha-luxembourg-fuel-monitor&category=integration)
+[![Open in the Marketplace (HACS)](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=dabo53ck&repository=letzfuel-ha-luxembourg-fuel-monitor&category=integration)
 
-1. Search for **LëtzFuel HA** in HACS (the **Marketplace** from Home Assistant
-   2026.11), or click the button above.
-2. Install **LëtzFuel HA** and restart Home Assistant.
+1. Open the link above, or go to **Settings → Marketplace** and search for **LëtzFuel HA**.
+2. Select **Install**. If Home Assistant asks for a restart, restart it, then
+   continue with [Setup](#setup).
+
+On Home Assistant before 2026.11, the link opens the older Marketplace (HACS)
+from the sidebar: select **Download**, then restart Home Assistant.
 
 ### Manual
 
@@ -545,7 +548,8 @@ cards:
 
 1. **Settings → Devices & services → LëtzFuel HA**, three-dot menu →
    **Delete**. The recipients and the stored state of the entry go with it.
-2. Optional: uninstall **LëtzFuel HA** in HACS and restart Home Assistant.
+2. Optional: **Settings → Marketplace** → **LëtzFuel HA** → three-dot menu →
+   **Uninstall**, then restart Home Assistant.
 3. Optional: the imported price history stays in long-term statistics;
    **Developer tools → Statistics** offers to delete it once the sensors are
    gone.

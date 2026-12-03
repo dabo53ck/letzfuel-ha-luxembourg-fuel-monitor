@@ -102,6 +102,55 @@ async def test_setup_without_saved_prices_still_retries(
     assert config_entry.state is ConfigEntryState.SETUP_RETRY
 
 
+def _stored_last_seen() -> dict:
+    """What an earlier version left in the entry's store: the last prices only."""
+    today = dt_util.now().date()
+    yesterday = (today - timedelta(days=1)).isoformat()
+    tomorrow = (today + timedelta(days=1)).isoformat()
+
+    def fuel(current: str, upcoming: str | None = None) -> dict:
+        return {
+            "current_date": yesterday,
+            "current_price": current,
+            "upcoming_date": tomorrow if upcoming else None,
+            "upcoming_price": upcoming,
+            "announced_date": None,
+            "announced_price": None,
+            "announced_base": None,
+        }
+
+    return {
+        "version": 1,
+        "minor_version": 1,
+        "key": "unused",
+        "data": {
+            "diesel": fuel("1.865", "1.844"),
+            "sp95": fuel("1.792"),
+            "sp98": fuel("1.983"),
+        },
+    }
+
+
+async def test_update_during_an_outage_uses_the_last_prices_seen(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries, config_entry
+) -> None:
+    """Updating from a version without saved prices while petrol.lu is down."""
+    hass_storage[f"{DOMAIN}.{config_entry.entry_id}"] = _stored_last_seen()
+    mock_petrol_lu(price_entries, petrol_status=500)
+
+    await _setup(hass, config_entry)
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(PRICE).state == "1.865"
+    assert hass.states.get("sensor.letzfuel_ha_diesel_price_tomorrow").state == "1.844"
+    attrs = hass.states.get(LAST_UPDATE).attributes
+    assert attrs["last_fetch_success"] is False
+    assert attrs["data_from_cache"] is True
+    # Nothing is written until petrol.lu answers again.
+    assert _cache_key(config_entry) not in hass_storage
+    await _unload(hass, config_entry)
+
+
 async def test_outage_while_running_keeps_the_prices(
     hass: HomeAssistant, mock_petrol_lu, price_entries, init_integration
 ) -> None:

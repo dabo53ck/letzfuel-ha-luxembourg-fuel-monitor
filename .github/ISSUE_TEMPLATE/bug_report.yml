@@ -48,7 +48,7 @@ body:
     id: integration_version
     attributes:
       label: Integration version
-      description: Shown in HACS, or `version` in `custom_components/letzfuel_ha/manifest.json`.
+      description: Shown in the Marketplace (HACS), or `version` in `custom_components/letzfuel_ha/manifest.json`.
     validations:
       required: true
   - type: textarea
