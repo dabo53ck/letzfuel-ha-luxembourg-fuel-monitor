@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [v0.3.0-rc.2] - 2026-12-03
+
 ### Added
 
 - **Price dropped.** On a day the price of your primary fuel dropped, the
