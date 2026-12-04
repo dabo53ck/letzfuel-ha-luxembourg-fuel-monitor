@@ -45,4 +45,4 @@ jobs:
           pip install "${{ matrix.ha_constraint }}" "${{ matrix.test_package }}"
           pytest-cov beautifulsoup4
       # Fails below the coverage floor in pyproject.toml (fail_under).
-      - run: pytest --cov=custom_components/letzfuel_ha --cov-report=term-missing
+      - run: pytest --cov --cov-report=term-missing
