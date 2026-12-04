@@ -1,7 +1,7 @@
-# Local dev only. CI installs its own pins per matrix entry (tests.yml);
-# the HA 2026.7 floor from hacs.json is covered there, so this file just
-# tracks a workable recent set.
-homeassistant
-pytest-homeassistant-custom-component
+# Local dev only. CI installs its own pins per matrix entry (tests.yml),
+# including the minimum from hacs.json. Home Assistant's own test package
+# pins the matching Home Assistant version; the lower bound keeps pip away
+# from unrelated releases from 2020.
+pytest-homeassistant>=2026.11
 pytest-cov>=7.1.0
 beautifulsoup4>=4.15.0

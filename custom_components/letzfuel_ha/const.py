@@ -50,6 +50,7 @@ OPT_HISTORY_IMPORT_MONTHS: Final = "history_import_months"
 #: Also ask the announcement feed (and its fallback) for the next-day price
 #: (petrol.lu usually lists it only late in the evening).
 OPT_ANNOUNCEMENTS_ENABLED: Final = "announcements_enabled"
+OPT_RECOMMENDATION_MIN_DELTA: Final = "recommendation_min_delta"
 
 PRICE_DISPLAY_INCL: Final = "incl_vat"
 PRICE_DISPLAY_EXCL: Final = "excl_vat"
@@ -97,6 +98,9 @@ MAX_TREND_WINDOW_DAYS: Final = 90
 RECENT_HISTORY_DAYS: Final = 120
 #: A newest price older than this many days raises a repair issue.
 STALE_AFTER_DAYS: Final = 14
+#: Raise a repair issue once the price source has failed for this many hours
+#: (the last known prices are used meanwhile).
+SOURCE_UNAVAILABLE_ISSUE_HOURS: Final = 12
 
 # --- Announcement plausibility ---------------------------------------------
 #: Announced prices further ahead than this (days) are ignored.
@@ -119,6 +123,8 @@ TREND_STABLE_THRESHOLD_EUR: Final = 0.005
 RECOMMENDATION_REFUEL_TODAY: Final = "refuel_today"
 RECOMMENDATION_WAIT: Final = "wait"
 RECOMMENDATION_NO_CHANGE: Final = "no_change"
+#: From midnight until tomorrow's price is known, when today's price dropped.
+RECOMMENDATION_PRICE_DROPPED: Final = "price_dropped"
 #: NOT "unknown" -- Home Assistant's frontend hard-codes that literal string
 #: (and "unavailable") to always render the generic core "Unknown" label,
 #: short-circuiting before any entity/enum-specific translation is even
@@ -128,8 +134,16 @@ RECOMMENDATION_STATES: Final = [
     RECOMMENDATION_REFUEL_TODAY,
     RECOMMENDATION_WAIT,
     RECOMMENDATION_NO_CHANGE,
+    RECOMMENDATION_PRICE_DROPPED,
     RECOMMENDATION_AWAITING_PRICE,
 ]
+#: Smallest change (EUR/L, incl. VAT) the recommendation acts on; below it
+#: the advice is "no change". 0 = every change counts.
+DEFAULT_RECOMMENDATION_MIN_DELTA: Final = 0.0
+#: Pushes mention a run of price drops from this many drops in a row.
+DROP_STREAK_HINT_FROM: Final = 3
+#: Default time of the reminder on the morning after a price drop.
+DEFAULT_REMINDER_TIME: Final = "07:30:00"
 
 # --- Events --------------------------------------------------------------------
 EVENT_PRICE_CHANGE_ANNOUNCED: Final = f"{DOMAIN}_price_change_announced"
@@ -141,6 +155,7 @@ EVENT_PRICE_CHANGE_CORRECTED: Final = f"{DOMAIN}_price_change_corrected"
 ISSUE_STALE_DATA: Final = "stale_data"
 ISSUE_PARSE_ERROR: Final = "parse_error"
 ISSUE_ANNOUNCEMENTS_UNAVAILABLE: Final = "announcements_unavailable"
+ISSUE_SOURCE_UNAVAILABLE: Final = "source_unavailable"
 #: A recipient exists while an automation from one of the
 #: notifications blueprints is still on, so every notification comes twice.
 ISSUE_DUPLICATE_NOTIFICATIONS: Final = "duplicate_notifications"

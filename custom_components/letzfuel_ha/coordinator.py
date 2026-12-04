@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import random
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
@@ -22,6 +23,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .analytics import drops_in_a_row, refuel_recommendation
 from .const import (
     ANNOUNCE_FALLBACK_FROM,
     ANNOUNCE_FEED_BROKEN_ISSUE_DAYS,
@@ -36,6 +38,7 @@ from .const import (
     DEFAULT_PRICE_DISPLAY,
     DEFAULT_PRIMARY_FUEL,
     DEFAULT_PROVIDER,
+    DEFAULT_RECOMMENDATION_MIN_DELTA,
     DEFAULT_TRACKED_FUELS,
     DEFAULT_TREND_WINDOW_DAYS,
     DOMAIN,
@@ -46,6 +49,7 @@ from .const import (
     EVENT_PRICE_CHANGED,
     ISSUE_ANNOUNCEMENTS_UNAVAILABLE,
     ISSUE_PARSE_ERROR,
+    ISSUE_SOURCE_UNAVAILABLE,
     ISSUE_STALE_DATA,
     LATE_EVENING_POLL_MINUTES,
     LEVEL_SOURCE_ENTITY,
@@ -54,9 +58,12 @@ from .const import (
     OPT_ANNOUNCEMENTS_ENABLED,
     OPT_EVENING_CHECK_TIME,
     OPT_PRICE_DISPLAY,
+    OPT_RECOMMENDATION_MIN_DELTA,
     OPT_TREND_WINDOW_DAYS,
     PRICE_DISPLAY_EXCL,
+    RECENT_HISTORY_DAYS,
     SCHEDULE_JITTER_MAX_SECONDS,
+    SOURCE_UNAVAILABLE_ISSUE_HOURS,
     STALE_AFTER_DAYS,
     UPDATE_INTERVAL_HOURS,
     VAT_DIVISOR,
@@ -122,6 +129,17 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
             hass, _STORE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
         self._last_seen: dict[str, Any] = {}
+        #: The provider's last fetched rows, kept so an outage of the provider
+        #: (or a restart during one) doesn't take the prices away.
+        self._prices_store: Store[dict[str, Any]] = Store(
+            hass, _STORE_VERSION, f"{DOMAIN}.{entry.entry_id}.prices"
+        )
+        self._cache: tuple[datetime, list[PricePoint]] | None = None
+        self._cache_saved: dict[str, Any] | None = None
+        #: When the provider started failing (None while it answers). Saved,
+        #: so a restart during an outage doesn't start the count again.
+        self.source_failing_since: datetime | None = None
+        self._source_failure_logged = False
         self._evening_unsub: CALLBACK_TYPE | None = None
         self._retry_unsubs: list[CALLBACK_TYPE] = []
         self._late_poll_unsub: CALLBACK_TYPE | None = None
@@ -136,6 +154,7 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
         self.manual_fuel_level: float | None = None
         #: Sends the built-in notifications of every recipient.
         self.notifier = Notifier(hass, self)
+        self._unsub_reminders: CALLBACK_TYPE | None = None
         #: (data, options) at setup; set in __init__.py, decides about reloads.
         self.settings_snapshot: tuple[dict[str, Any], dict[str, Any]] = ({}, {})
 
@@ -144,6 +163,13 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
     async def _async_setup(self) -> None:
         """Load persisted change-detection state before the first refresh."""
         self._last_seen = await self._store.async_load() or {}
+        self._cache_saved = await self._prices_store.async_load()
+        self._cache = _cache_from_store(self._cache_saved) or _cache_from_last_seen(
+            self._last_seen
+        )
+        failing_since = (self._cache_saved or {}).get("failing_since")
+        if isinstance(failing_since, str):
+            self.source_failing_since = dt_util.parse_datetime(failing_since)
         await self.notifier.async_load()
 
     async def async_shutdown(self) -> None:
@@ -151,28 +177,129 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
         self._teardown_evening_schedule()
         self._teardown_midnight_schedule()
         self._teardown_level_entity_tracking()
+        if self._unsub_reminders is not None:
+            self._unsub_reminders()
+            self._unsub_reminders = None
         await super().async_shutdown()
+
+    @callback
+    def async_setup_reminders(self) -> None:
+        """Check the morning reminders of the recipients once a minute."""
+        if self._unsub_reminders is None:
+            self._unsub_reminders = self.notifier.async_start()
 
     # -- polling ---------------------------------------------------------------
 
     async def _async_update_data(self) -> PriceSet:
         """Fetch prices, fold in the announcement, and run change detection."""
-        try:
-            history = await self.provider.async_get_history()
-        except ProviderParseError as err:
-            self._async_raise_issue(ISSUE_PARSE_ERROR, {"error": str(err)})
-            raise UpdateFailed(f"{self.provider.name}: {err}") from err
-        except ProviderConnectionError as err:
-            raise UpdateFailed(f"{self.provider.name}: {err}") from err
-
-        self._async_clear_issue(ISSUE_PARSE_ERROR)
-        self._official = {(p.fuel, p.effective_date): p.price_incl_vat for p in history}
-        history = await self._async_merge_announcements(history)
+        fetched, cached_at = await self._async_get_history()
+        self._official = {(p.fuel, p.effective_date): p.price_incl_vat for p in fetched}
+        history = await self._async_merge_announcements(fetched)
         price_set = build_price_set(history, self.tracked_fuels, self.provider)
+        if cached_at is None:
+            await self._async_save_cache(fetched, price_set.fetched_at)
+        else:
+            price_set = replace(price_set, fetched_at=cached_at)
         self._async_check_stale(price_set)
         await self._async_detect_changes(price_set)
         await self.notifier.async_handle_update(price_set)
         return price_set
+
+    @property
+    def using_cached_prices(self) -> bool:
+        """True while the provider fails and its last fetched prices are used."""
+        return self.source_failing_since is not None
+
+    async def _async_get_history(self) -> tuple[list[PricePoint], datetime | None]:
+        """The provider's rows, or its last fetched rows while it fails.
+
+        The second value is when the returned rows were fetched if they come
+        from the cache, None for a fresh fetch. Without a cache (a fresh
+        install) a failure is raised as before.
+        """
+        try:
+            history = await self.provider.async_get_history()
+        except (ProviderParseError, ProviderConnectionError) as err:
+            if isinstance(err, ProviderParseError):
+                self._async_raise_issue(ISSUE_PARSE_ERROR, {"error": str(err)})
+            if self._cache is None:
+                raise UpdateFailed(f"{self.provider.name}: {err}") from err
+            if self.source_failing_since is None:
+                self.source_failing_since = dt_util.utcnow()
+                await self._async_save_failing_since()
+            self._async_source_failed(err)
+            cached_at, points = self._cache
+            return list(points), cached_at
+
+        self._async_clear_issue(ISSUE_PARSE_ERROR)
+        if self.source_failing_since is not None:
+            _LOGGER.info("%s answers again", self.provider.name)
+            self.source_failing_since = None
+            self._source_failure_logged = False
+            await self._async_save_failing_since()
+        self._async_clear_issue(ISSUE_SOURCE_UNAVAILABLE)
+        return history, None
+
+    @callback
+    def _async_source_failed(self, err: Exception) -> None:
+        """Log the failure once; raise a repair issue once it has lasted long."""
+        assert self.source_failing_since is not None
+        now = dt_util.utcnow()
+        if not self._source_failure_logged:
+            self._source_failure_logged = True
+            _LOGGER.warning(
+                "%s: %s; using the prices fetched at %s",
+                self.provider.name,
+                err,
+                self._cache[0].isoformat() if self._cache else None,
+            )
+        if now - self.source_failing_since >= timedelta(
+            hours=SOURCE_UNAVAILABLE_ISSUE_HOURS
+        ):
+            since = dt_util.as_local(self.source_failing_since)
+            self._async_raise_issue(
+                ISSUE_SOURCE_UNAVAILABLE, {"since": since.strftime("%Y-%m-%d %H:%M")}
+            )
+
+    async def _async_save_failing_since(self) -> None:
+        """Keep the start of the outage next to the saved rows, or drop it."""
+        saved = dict(self._cache_saved or {})
+        if self.source_failing_since is None:
+            saved.pop("failing_since", None)
+        else:
+            saved["failing_since"] = self.source_failing_since.isoformat()
+        self._cache_saved = saved or None
+        if saved:
+            await self._prices_store.async_save(saved)
+        else:
+            await self._prices_store.async_remove()
+
+    async def _async_save_cache(
+        self, history: list[PricePoint], fetched_at: datetime
+    ) -> None:
+        """Keep the recent rows; enough for the trend and the change sensors."""
+        cutoff = dt_util.now().date() - timedelta(days=RECENT_HISTORY_DAYS)
+        points = sorted(
+            (p for p in history if p.effective_date >= cutoff),
+            key=lambda p: (p.effective_date, p.fuel.value),
+        )
+        self._cache = (fetched_at, points)
+        rows = [
+            [
+                p.effective_date.isoformat(),
+                p.fuel.value,
+                str(p.price_incl_vat),
+                str(p.price_excl_vat),
+            ]
+            for p in points
+        ]
+        # The evening polls run every few minutes: only write when the rows
+        # change. The fetch time on disk is then that of the last change,
+        # close enough for a fallback.
+        if self._cache_saved and self._cache_saved.get("points") == rows:
+            return
+        self._cache_saved = {"fetched_at": fetched_at.isoformat(), "points": rows}
+        await self._prices_store.async_save(self._cache_saved)
 
     async def _async_merge_announcements(
         self, history: list[PricePoint]
@@ -774,6 +901,37 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
             != PRICE_DISPLAY_EXCL
         )
 
+    @property
+    def recommendation_min_delta(self) -> float:
+        """Smallest change (EUR/L) the refuel recommendation acts on."""
+        try:
+            return float(
+                option_value(
+                    self.config_entry,
+                    OPT_RECOMMENDATION_MIN_DELTA,
+                    DEFAULT_RECOMMENDATION_MIN_DELTA,
+                )
+                or 0
+            )
+        except TypeError, ValueError:
+            return DEFAULT_RECOMMENDATION_MIN_DELTA
+
+    def recommendation(self, price_set: PriceSet | None = None) -> str:
+        """The refuel recommendation for the primary fuel.
+
+        ``price_set`` is the one being processed, before it becomes ``data``.
+        """
+        prices = price_set or self.data
+        fp = prices.prices.get(self.primary_fuel) if prices else None
+        return refuel_recommendation(fp, self.recommendation_min_delta)
+
+    def drops_in_a_row(self, price_set: PriceSet | None = None) -> int:
+        """Price drops in a row of the primary fuel, up to today's price."""
+        prices = price_set or self.data
+        if prices is None:
+            return 0
+        return drops_in_a_row(prices.recent_history.get(self.primary_fuel, []))
+
     def fuel_prices(self, fuel: FuelType) -> FuelPrices | None:
         if self.data is None:
             return None
@@ -835,3 +993,67 @@ def _as_float(value: Any) -> float | None:
         return float(value)
     except TypeError, ValueError:
         return None
+
+
+def _cache_from_last_seen(
+    last_seen: dict[str, Any],
+) -> tuple[datetime, list[PricePoint]] | None:
+    """The last prices seen, for an update from a version that saved no rows.
+
+    Without it, updating while the provider is down would leave the entry
+    retrying its setup. These rows have no history, so change and trend wait
+    for the provider; they are never written to the prices store.
+    """
+    points: list[PricePoint] = []
+    for key, seen in last_seen.items():
+        for date_key, price_key in (
+            ("current_date", "current_price"),
+            ("upcoming_date", "upcoming_price"),
+        ):
+            raw_date, raw_price = seen.get(date_key), seen.get(price_key)
+            if not raw_date or raw_price is None:
+                continue
+            try:
+                incl = Decimal(str(raw_price))
+                points.append(
+                    PricePoint(
+                        effective_date=date.fromisoformat(raw_date),
+                        fuel=FuelType(key),
+                        price_incl_vat=incl,
+                        price_excl_vat=(incl / VAT_DIVISOR).quantize(Decimal("0.0001")),
+                    )
+                )
+            except TypeError, ValueError, ArithmeticError:
+                continue
+    today = dt_util.now().date()
+    past = [p.effective_date for p in points if p.effective_date <= today]
+    if not past:
+        return None
+    # No fetch time was saved; the day of the newest current price is the
+    # closest honest value.
+    return dt_util.as_utc(dt_util.start_of_local_day(max(past))), points
+
+
+def _cache_from_store(
+    stored: dict[str, Any] | None,
+) -> tuple[datetime, list[PricePoint]] | None:
+    """The saved rows, or None if there are none or they can't be read."""
+    if not stored or "points" not in stored:
+        return None
+    try:
+        fetched_at = dt_util.parse_datetime(stored["fetched_at"])
+        points = [
+            PricePoint(
+                effective_date=date.fromisoformat(day),
+                fuel=FuelType(fuel),
+                price_incl_vat=Decimal(incl),
+                price_excl_vat=Decimal(excl),
+            )
+            for day, fuel, incl, excl in stored["points"]
+        ]
+    except KeyError, TypeError, ValueError, ArithmeticError:
+        _LOGGER.debug("Ignoring unreadable saved prices")
+        return None
+    if fetched_at is None or not points:
+        return None
+    return fetched_at, points

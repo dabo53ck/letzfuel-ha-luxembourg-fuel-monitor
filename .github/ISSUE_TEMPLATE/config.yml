@@ -3,3 +3,6 @@ contact_links:
   - name: Question / discussion
     url: https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/discussions
     about: For usage questions and general discussion (not bug reports).
+  - name: LëtzFuel HA Blueprint issues
+    url: https://github.com/dabo53ck/letzfuel-ha-blueprint/issues
+    about: Problems with the separate LëtzFuel HA Blueprint belong there.

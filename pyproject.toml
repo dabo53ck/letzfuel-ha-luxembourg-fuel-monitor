@@ -1,6 +1,6 @@
 [project]
 name = "letzfuel-ha-luxembourg-fuel-monitor"
-version = "0.2.4"
+version = "0.3.0"
 description = "Luxembourg regulated maximum fuel prices, trends and refuelling insights for Home Assistant."
 readme = "README.md"
 requires-python = ">=3.14"
@@ -35,10 +35,17 @@ disallow_untyped_defs = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-addopts = "-q"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+# Recommended by Home Assistant's test package: lets Home Assistant set up
+# its httpx alias before respx is imported. Harmless with the old package.
+addopts = "-q -p no:respx"
+
+[tool.coverage.run]
+source = ["custom_components/letzfuel_ha"]
 
 [tool.coverage.report]
-# Current coverage is ~93%; the floor is set a few points below that as a
-# regression guard, not a target -- CI fails pytest-cov's run if it drops
-# under this rather than only ever reporting the number.
+# Coverage is about 94%. The floor sits a few points below as a regression
+# guard, not a target: the test run in CI fails when coverage drops under it.
 fail_under = 90
+show_missing = true

@@ -9,7 +9,6 @@ from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.letzfuel_ha.const import (
     CONF_PRIMARY_FUEL,
@@ -21,6 +20,8 @@ from custom_components.letzfuel_ha.const import (
     RECOMMENDATION_REFUEL_TODAY,
 )
 from custom_components.letzfuel_ha.models import FuelType
+
+from .ha_testing import MockConfigEntry
 
 PREFIX = "sensor.letzfuel_ha_"
 BPREFIX = "binary_sensor.letzfuel_ha_"

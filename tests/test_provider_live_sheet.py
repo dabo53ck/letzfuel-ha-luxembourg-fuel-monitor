@@ -8,7 +8,6 @@ from decimal import Decimal
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.letzfuel_ha.models import FuelType
 from custom_components.letzfuel_ha.providers.base import (
@@ -21,6 +20,7 @@ from custom_components.letzfuel_ha.providers.live_sheet import (
     parse_sheet,
 )
 
+from .ha_testing import AiohttpClientMocker
 from .helpers import sheet_json
 
 TODAY = date(2026, 9, 24)

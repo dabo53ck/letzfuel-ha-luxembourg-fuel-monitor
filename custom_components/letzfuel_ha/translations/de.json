@@ -47,12 +47,16 @@
         "data": {
           "evening_check_time": "Uhrzeit der Abendprüfung (erfasst die Veröffentlichung gegen 18:00; solange nichts angekündigt ist, Wiederholungen alle 3-6 Min. (zufällig) für bis zu 60 Min., danach alle 20-30 Min. bis Mitternacht)",
           "announcements_enabled": "Den für morgen angekündigten Preis abrufen",
+          "recommendation_min_delta": "Mindestdifferenz für die Tankempfehlung",
           "trend_window_days": "Trendfenster",
           "price_display": "Preisanzeige",
           "tracked_fuels": "Zu verfolgende Kraftstoffe",
           "primary_fuel": "Hauptkraftstoff",
           "history_import_enabled": "Preisverlauf in Langzeitstatistiken importieren",
           "history_import_months": "Importtiefe des Verlaufs"
+        },
+        "data_description": {
+          "recommendation_min_delta": "Kleinere Unterschiede zwischen dem heutigen und dem morgigen Preis gelten als Keine Änderung, und eine kleinere Senkung erscheint nicht als Preis heute gesunken. 0 = jede Änderung."
         }
       },
       "vehicle": {
@@ -172,6 +176,7 @@
           "refuel_today": "Heute tanken",
           "wait": "Warten",
           "no_change": "Keine Änderung",
+          "price_dropped": "Preis heute gesunken",
           "awaiting_price": "Neuen Preis abwarten"
         }
       },
@@ -277,6 +282,10 @@
       "title": "Kraftstoffpreise sind veraltet",
       "description": "Der neueste veröffentlichte Preis ist {age_days} Tage alt. Die Quelle veröffentlicht möglicherweise nichts mehr oder hat sich geändert. Prüfen Sie die Preisseite und die Integrationsprotokolle."
     },
+    "source_unavailable": {
+      "title": "Kraftstoffpreise können nicht aktualisiert werden",
+      "description": "Die Preisquelle antwortet seit {since} nicht. Bis dahin werden die zuletzt bekannten Preise angezeigt; sie werden wieder aktualisiert, sobald die Quelle erreichbar ist. Dauert das mehrere Tage, prüfen Sie die Integrationsprotokolle."
+    },
     "parse_error": {
       "title": "Preisquelle kann nicht gelesen werden",
       "description": "Die Preisseite wurde erreicht, konnte aber nicht ausgewertet werden ({error}). Möglicherweise hat sich das Seitenlayout geändert. Bitte einen Fehlerbericht öffnen."
@@ -353,7 +362,13 @@
                 "enabled": "Aktivieren",
                 "states": "Benachrichtigen, wenn sie wechselt zu",
                 "no_change": "Auch benachrichtigen, wenn sich nichts ändert",
-                "priority": "Priorität"
+                "priority": "Priorität",
+                "reminder": "Morgendliche Erinnerung nach einer Preissenkung",
+                "reminder_time": "Uhrzeit der Erinnerung"
+              },
+              "data_description": {
+                "priority": "Gilt für die Tankempfehlung und die Erinnerung.",
+                "reminder": "Einmal am Morgen nach der Preissenkung, solange die Empfehlung Preis heute gesunken lautet (bis der Preis für morgen bekannt ist)."
               }
             },
             "countdown": {
@@ -435,7 +450,13 @@
                 "enabled": "Aktivieren",
                 "states": "Benachrichtigen, wenn sie wechselt zu",
                 "no_change": "Auch benachrichtigen, wenn sich nichts ändert",
-                "priority": "Priorität"
+                "priority": "Priorität",
+                "reminder": "Morgendliche Erinnerung nach einer Preissenkung",
+                "reminder_time": "Uhrzeit der Erinnerung"
+              },
+              "data_description": {
+                "priority": "Gilt für die Tankempfehlung und die Erinnerung.",
+                "reminder": "Einmal am Morgen nach der Preissenkung, solange die Empfehlung Preis heute gesunken lautet (bis der Preis für morgen bekannt ist)."
               }
             },
             "countdown": {

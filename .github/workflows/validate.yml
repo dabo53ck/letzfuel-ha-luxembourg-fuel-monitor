@@ -2,7 +2,7 @@ name: Validate
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   schedule:
     - cron: "0 4 * * 1"
@@ -17,8 +17,12 @@ jobs:
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
-    name: HACS
+    name: Marketplace (HACS)
     runs-on: ubuntu-latest
+    # hacs/action reads repository metadata through the public GitHub API
+    # and errors on a private repository. Skipped while private; runs again
+    # automatically once the repository is public.
+    if: ${{ !github.event.repository.private }}
     steps:
       - uses: actions/checkout@v7
       - uses: hacs/action@main

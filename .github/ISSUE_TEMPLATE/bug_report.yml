@@ -1,17 +1,22 @@
 name: Bug report
 description: Something is not working as expected
-labels: ["bug"]
+labels: ["bug", "needs triage"]
 body:
   - type: dropdown
-    id: component
+    id: area
     attributes:
       label: Which part is affected?
       options:
-        - Integration (sensors, config flow, data updates)
-        - Notifications (recipients, send_notification)
-        - Old notifications blueprint (replaced)
+        - Setup (adding the integration and its options)
+        - Prices (price, change, trend and tomorrow sensors)
+        - Recommendation (refuel recommendation and vehicle sensors)
+        - Notifications (recipients, reminders and send_notification)
+        - Actions (calculate_fill_cost and calculate_trip_cost)
+        - Statistics (price history in long-term statistics)
+        - Repairs (messages under Settings → Repairs)
+        - Diagnostics (the diagnostics download)
         - Documentation
-        - Not sure / both
+        - Not sure
     validations:
       required: true
   - type: textarea
@@ -21,29 +26,55 @@ body:
       description: What did you expect, and what happened instead?
     validations:
       required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, in the order you did it.
+      placeholder: |
+        1. …
+        2. …
+        3. …
+    validations:
+      required: true
   - type: input
     id: ha_version
     attributes:
       label: Home Assistant version
+      description: Settings → About, e.g. `2026.11.2`.
     validations:
       required: true
   - type: input
     id: integration_version
     attributes:
-      label: Integration version (HACS)
-  - type: input
-    id: blueprint_version
-    attributes:
-      label: Blueprint version
-      description: Only for the old blueprint in this repository, shown in its description. The new LëtzFuel HA Blueprint has its own repository with its own issues, https://github.com/dabo53ck/letzfuel-ha-blueprint.
+      label: Integration version
+      description: Shown in the Marketplace (HACS), or `version` in `custom_components/letzfuel_ha/manifest.json`.
+    validations:
+      required: true
   - type: textarea
     id: logs
     attributes:
       label: Relevant logs
-      description: Integration bugs only. Settings → System → Logs, filtered to `letzfuel_ha`.
+      description: >
+        Settings → System → Logs, filtered to `letzfuel_ha`. For more detail, enable
+        debug logging on the integration entry, reproduce the problem and disable
+        it again; Home Assistant then offers the log as a download. The log has
+        no tokens, but it can name your notify services and devices; remove
+        them if you like.
       render: text
   - type: textarea
     id: diagnostics
     attributes:
       label: Diagnostics
-      description: Integration bugs only. Download from the device page and paste or attach (it is redacted).
+      description: >
+        Optional. Settings → Devices & services → LëtzFuel HA, three-dot menu of the
+        entry (or of a device), Download diagnostics, then drag the file in here.
+        Recipient names, their devices and persons, and the fuel level entity
+        are removed from it.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues.
+          required: true

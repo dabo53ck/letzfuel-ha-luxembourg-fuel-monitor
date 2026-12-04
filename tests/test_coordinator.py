@@ -10,7 +10,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.letzfuel_ha.const import (
     ANNOUNCE_FEED_BROKEN_ISSUE_DAYS,
@@ -43,6 +42,7 @@ from custom_components.letzfuel_ha.models import (
 )
 from custom_components.letzfuel_ha.providers.base import ProviderParseError
 
+from .ha_testing import MockConfigEntry
 from .helpers import lu_midnight, sheet_json
 
 _COORD = "custom_components.letzfuel_ha.coordinator"
@@ -395,13 +395,14 @@ async def test_parse_error_issue_raised_and_cleared(
     ):
         await coordinator.async_refresh()
 
-    assert not coordinator.last_update_success
+    # The last known prices carry on (see test_price_cache.py).
+    assert coordinator.using_cached_prices
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PARSE_ERROR)
     assert issue is not None
     assert issue.translation_placeholders == {"error": "boom"}
 
     await coordinator.async_refresh()
-    assert coordinator.last_update_success
+    assert not coordinator.using_cached_prices
     assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PARSE_ERROR) is None
 
 

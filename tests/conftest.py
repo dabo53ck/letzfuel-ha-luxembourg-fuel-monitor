@@ -10,8 +10,6 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.letzfuel_ha.const import (
     CONF_PRIMARY_FUEL,
@@ -27,6 +25,7 @@ from custom_components.letzfuel_ha.providers.backup_feed import BACKUP_FEED_URL
 from custom_components.letzfuel_ha.providers.live_sheet import LIVE_SHEET_URL
 from custom_components.letzfuel_ha.providers.petrol_lu import SOURCE_URL
 
+from .ha_testing import AiohttpClientMocker, MockConfigEntry
 from .helpers import build_petrol_lu_html, lu_midnight, sheet_json
 
 D = Decimal
@@ -113,9 +112,12 @@ def mock_petrol_lu(
         backup_status: int = 200,
         sheet_payload: dict | None = None,
         sheet_status: int = 200,
+        petrol_status: int = 200,
     ) -> None:
         aioclient_mock.clear_requests()
-        aioclient_mock.get(SOURCE_URL, text=build_petrol_lu_html(entries))
+        aioclient_mock.get(
+            SOURCE_URL, status=petrol_status, text=build_petrol_lu_html(entries)
+        )
         # Backup announcement feed: default to "no change announced" (date = today)
         # so tests that don't care about it are unaffected.
         aioclient_mock.get(
