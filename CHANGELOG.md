@@ -6,29 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [v0.3.0-rc.4] - 2026-12-04
-
-### Fixed
-
-- **Repair issue after a restart.** The repair issue about the price source
-  now also appears when Home Assistant restarts during the outage; the
-  12 hours no longer start again.
-
-## [v0.3.0-rc.3] - 2026-12-03
-
-### Changed
-
-- The README uses the new name Marketplace (HACS), with install and removal
-  steps for its new place under **Settings → Marketplace**.
-
-### Fixed
-
-- **Updating during a petrol.lu outage.** Updating from an earlier version
-  while petrol.lu is down no longer leaves the integration retrying its
-  setup: it starts with the last prices it had seen (#30). Change and trend
-  follow once petrol.lu answers again.
-
-## [v0.3.0-rc.2] - 2026-12-03
+## [v0.3.0] - 2026-12-04
 
 ### Added
 
@@ -55,8 +33,9 @@ All notable changes to this project are documented here. The format follows
   (0.1.x). It stays in the
   [README of 0.2.5](https://github.com/dabo53ck/letzfuel-ha-luxembourg-fuel-monitor/blob/v0.2.5/README.md#coming-from-the-blueprint).
 - The README has new Setup, Troubleshooting, Known limitations and Removal
-  sections. The issue forms ask which part is affected and label new issues
-  by it.
+  sections and uses the new name Marketplace (HACS), with install and removal
+  steps for its new place under **Settings → Marketplace**. The issue forms
+  ask which part is affected and label new issues by it.
 - Recipient form: the priority of the refuel recommendation sits above the
   reminder and says it applies to both.
 - Tests and CI: the tests also run weekly and use Home Assistant's own test
@@ -66,10 +45,12 @@ All notable changes to this project are documented here. The format follows
 
 - **petrol.lu outages.** While petrol.lu can't be reached or read, the
   integration keeps the last known prices instead of making the sensors
-  unavailable, and a restart during the outage no longer leaves it stuck
-  retrying its setup (#30). The last price update sensor has a new attribute
-  `data_from_cache`, `last_fetch_success` turns `false`, and after 12 hours
-  a repair issue appears.
+  unavailable, also right after updating from an earlier version, and a
+  restart during the outage no longer leaves it stuck retrying its setup
+  (#30). The last price update sensor has a new attribute `data_from_cache`,
+  `last_fetch_success` turns `false`, and 12 hours after the outage began a
+  repair issue appears, even if Home Assistant restarts in between. Change
+  and trend follow once petrol.lu answers again.
 - Deleting the integration entry now also deletes its stored state, last
   known prices and notification state.
 
