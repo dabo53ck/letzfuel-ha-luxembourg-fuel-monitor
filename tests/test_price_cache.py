@@ -146,8 +146,8 @@ async def test_update_during_an_outage_uses_the_last_prices_seen(
     attrs = hass.states.get(LAST_UPDATE).attributes
     assert attrs["last_fetch_success"] is False
     assert attrs["data_from_cache"] is True
-    # Nothing is written until petrol.lu answers again.
-    assert _cache_key(config_entry) not in hass_storage
+    # The prices seen are not saved as fetched rows; only the outage start is.
+    assert "points" not in hass_storage[_cache_key(config_entry)]["data"]
     await _unload(hass, config_entry)
 
 
@@ -237,6 +237,48 @@ async def test_issue_after_a_long_outage_and_cleared_on_recovery(
     _source_down(mock_petrol_lu, price_entries, coordinator, status=200)
     await coordinator.async_refresh()
     assert registry.async_get_issue(DOMAIN, ISSUE_SOURCE_UNAVAILABLE) is None
+
+
+async def test_outage_start_survives_a_restart(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries, config_entry
+) -> None:
+    """A restart during an outage must not start the 12 hours again."""
+    since = dt_util.utcnow() - timedelta(hours=SOURCE_UNAVAILABLE_ISSUE_HOURS + 1)
+    stored = _stored_cache("2026-05-27T16:30:00+00:00")
+    stored["data"]["failing_since"] = since.isoformat()
+    hass_storage[_cache_key(config_entry)] = stored
+    mock_petrol_lu(price_entries, petrol_status=500)
+
+    await _setup(hass, config_entry)
+
+    assert config_entry.runtime_data.source_failing_since == since
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_SOURCE_UNAVAILABLE)
+    assert issue is not None
+    assert issue.translation_placeholders == {
+        "since": dt_util.as_local(since).strftime("%Y-%m-%d %H:%M")
+    }
+    await _unload(hass, config_entry)
+
+
+async def test_outage_start_is_saved_and_cleared_on_recovery(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries, init_integration
+) -> None:
+    """The start of an outage is kept on disk only while it lasts."""
+    coordinator = init_integration.runtime_data
+    key = _cache_key(init_integration)
+
+    _source_down(mock_petrol_lu, price_entries, coordinator)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    saved = hass_storage[key]["data"]
+    assert saved["failing_since"] == coordinator.source_failing_since.isoformat()
+    assert saved["points"]
+
+    _source_down(mock_petrol_lu, price_entries, coordinator, status=200)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert "failing_since" not in hass_storage[key]["data"]
+    assert hass_storage[key]["data"]["points"]
 
 
 async def test_parse_error_keeps_the_prices_and_raises_its_issue(

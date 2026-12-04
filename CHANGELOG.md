@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [v0.3.0-rc.4] - 2026-12-04
+
+### Fixed
+
+- **Repair issue after a restart.** The repair issue about the price source
+  now also appears when Home Assistant restarts during the outage; the
+  12 hours no longer start again.
+
 ## [v0.3.0-rc.3] - 2026-12-03
 
 ### Changed

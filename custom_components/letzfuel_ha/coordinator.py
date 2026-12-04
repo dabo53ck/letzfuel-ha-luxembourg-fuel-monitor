@@ -136,8 +136,10 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
         )
         self._cache: tuple[datetime, list[PricePoint]] | None = None
         self._cache_saved: dict[str, Any] | None = None
-        #: When the provider started failing (None while it answers).
+        #: When the provider started failing (None while it answers). Saved,
+        #: so a restart during an outage doesn't start the count again.
         self.source_failing_since: datetime | None = None
+        self._source_failure_logged = False
         self._evening_unsub: CALLBACK_TYPE | None = None
         self._retry_unsubs: list[CALLBACK_TYPE] = []
         self._late_poll_unsub: CALLBACK_TYPE | None = None
@@ -165,6 +167,9 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
         self._cache = _cache_from_store(self._cache_saved) or _cache_from_last_seen(
             self._last_seen
         )
+        failing_since = (self._cache_saved or {}).get("failing_since")
+        if isinstance(failing_since, str):
+            self.source_failing_since = dt_util.parse_datetime(failing_since)
         await self.notifier.async_load()
 
     async def async_shutdown(self) -> None:
@@ -219,6 +224,9 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
                 self._async_raise_issue(ISSUE_PARSE_ERROR, {"error": str(err)})
             if self._cache is None:
                 raise UpdateFailed(f"{self.provider.name}: {err}") from err
+            if self.source_failing_since is None:
+                self.source_failing_since = dt_util.utcnow()
+                await self._async_save_failing_since()
             self._async_source_failed(err)
             cached_at, points = self._cache
             return list(points), cached_at
@@ -227,15 +235,18 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
         if self.source_failing_since is not None:
             _LOGGER.info("%s answers again", self.provider.name)
             self.source_failing_since = None
+            self._source_failure_logged = False
+            await self._async_save_failing_since()
         self._async_clear_issue(ISSUE_SOURCE_UNAVAILABLE)
         return history, None
 
     @callback
     def _async_source_failed(self, err: Exception) -> None:
-        """Note the failure; raise a repair issue once it has lasted long."""
+        """Log the failure once; raise a repair issue once it has lasted long."""
+        assert self.source_failing_since is not None
         now = dt_util.utcnow()
-        if self.source_failing_since is None:
-            self.source_failing_since = now
+        if not self._source_failure_logged:
+            self._source_failure_logged = True
             _LOGGER.warning(
                 "%s: %s; using the prices fetched at %s",
                 self.provider.name,
@@ -249,6 +260,19 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
             self._async_raise_issue(
                 ISSUE_SOURCE_UNAVAILABLE, {"since": since.strftime("%Y-%m-%d %H:%M")}
             )
+
+    async def _async_save_failing_since(self) -> None:
+        """Keep the start of the outage next to the saved rows, or drop it."""
+        saved = dict(self._cache_saved or {})
+        if self.source_failing_since is None:
+            saved.pop("failing_since", None)
+        else:
+            saved["failing_since"] = self.source_failing_since.isoformat()
+        self._cache_saved = saved or None
+        if saved:
+            await self._prices_store.async_save(saved)
+        else:
+            await self._prices_store.async_remove()
 
     async def _async_save_cache(
         self, history: list[PricePoint], fetched_at: datetime
@@ -1014,7 +1038,7 @@ def _cache_from_store(
     stored: dict[str, Any] | None,
 ) -> tuple[datetime, list[PricePoint]] | None:
     """The saved rows, or None if there are none or they can't be read."""
-    if not stored:
+    if not stored or "points" not in stored:
         return None
     try:
         fetched_at = dt_util.parse_datetime(stored["fetched_at"])
