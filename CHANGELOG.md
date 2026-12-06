@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Tests and CI: the code is now type-checked with mypy in strict mode.
+
 ## [v0.3.0] - 2026-12-04
 
 ### Added

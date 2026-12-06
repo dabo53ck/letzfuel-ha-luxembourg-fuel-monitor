@@ -21,8 +21,9 @@ from __future__ import annotations
 import json
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
-from aiohttp import ClientError, ClientSession
+from aiohttp import ClientError, ClientSession, ClientTimeout
 from homeassistant.util import dt as dt_util
 
 from ..const import LU_TIME_ZONE, USER_AGENT, VAT_DIVISOR
@@ -61,13 +62,13 @@ class BackupFeedAnnouncements:
             rows={latest: {p.fuel: p.price_incl_vat for p in points}} if points else {},
         )
 
-    async def _async_fetch(self) -> dict:
+    async def _async_fetch(self) -> dict[str, Any]:
         """GET the current price JSON."""
         try:
             async with self._session.get(
                 BACKUP_FEED_URL,
                 headers={"User-Agent": USER_AGENT},
-                timeout=_REQUEST_TIMEOUT,
+                timeout=ClientTimeout(total=_REQUEST_TIMEOUT),
             ) as response:
                 if response.status != 200:
                     raise ProviderConnectionError(
@@ -90,7 +91,7 @@ class BackupFeedAnnouncements:
         return data
 
 
-def parse_announced(data: dict, today: date) -> list[PricePoint]:
+def parse_announced(data: dict[str, Any], today: date) -> list[PricePoint]:
     """Turn the backup feed payload into future-dated price points.
 
     Pure function -- unit tested directly. Returns ``[]`` when the payload's
@@ -126,7 +127,7 @@ def parse_announced(data: dict, today: date) -> list[PricePoint]:
     return points
 
 
-def parse_effective_date(data: dict) -> date:
+def parse_effective_date(data: dict[str, Any]) -> date:
     """Return the payload's effective date as a Luxembourg calendar date.
 
     Converted to Luxembourg time first, so a UTC timestamp for midnight there

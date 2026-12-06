@@ -16,14 +16,19 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING
 
-from aiohttp import ClientError, ClientSession
+from aiohttp import ClientError, ClientSession, ClientTimeout
 
 from ..const import USER_AGENT, VAT_DIVISOR
 from ..models import FuelType, PricePoint
 from .base import FuelProvider, ProviderConnectionError, ProviderParseError
+
+if TYPE_CHECKING:
+    from bs4 import BeautifulSoup, Tag
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -83,7 +88,7 @@ class PetrolLuProvider(FuelProvider):
             async with self._session.get(
                 SOURCE_URL,
                 headers={"User-Agent": USER_AGENT},
-                timeout=_REQUEST_TIMEOUT,
+                timeout=ClientTimeout(total=_REQUEST_TIMEOUT),
             ) as response:
                 if response.status != 200:
                     raise ProviderConnectionError(
@@ -132,7 +137,7 @@ def _parse_history(html: str) -> list[PricePoint]:
     return sorted(points, key=lambda p: (p.effective_date, p.fuel.value))
 
 
-def _find_price_table(soup):  # type: ignore[no-untyped-def]
+def _find_price_table(soup: BeautifulSoup) -> Tag | None:
     """Return the <table> that holds the fuel prices, or None."""
     best = None
     for table in soup.find_all("table"):
@@ -145,7 +150,7 @@ def _find_price_table(soup):  # type: ignore[no-untyped-def]
     return best[1] if best else None
 
 
-def _resolve_columns(rows) -> dict[FuelType, int]:  # type: ignore[no-untyped-def]
+def _resolve_columns(rows: Iterable[Tag]) -> dict[FuelType, int]:
     """Map each fuel to its column index, from the header if possible."""
     for row in rows:
         header_cells = [

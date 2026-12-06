@@ -9,8 +9,8 @@ the old notifications blueprint used.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
-from datetime import datetime, timedelta
+from collections.abc import Mapping, Sequence
+from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigSubentry
@@ -96,11 +96,11 @@ def texts(language: str) -> Mapping[str, Any]:
 _NEW_DAY = (RECOMMENDATION_AWAITING_PRICE, RECOMMENDATION_PRICE_DROPPED)
 
 
-def reminder_time(section: Mapping[str, Any]):
+def reminder_time(section: Mapping[str, Any]) -> time:
     """When the morning reminder of a recommendation section is due."""
     return dt_util.parse_time(
         section.get("reminder_time") or DEFAULT_REMINDER_TIME
-    ) or dt_util.parse_time(DEFAULT_REMINDER_TIME)
+    ) or time.fromisoformat(DEFAULT_REMINDER_TIME)
 
 
 def _money(value: float, t: Mapping[str, Any]) -> str:
@@ -143,7 +143,7 @@ def _passes(section: Mapping[str, Any], delta: float) -> bool:
 
 
 def announced_lines(
-    changes: list[Mapping[str, Any]],
+    changes: Sequence[Mapping[str, Any]],
     section: Mapping[str, Any],
     primary: FuelType,
     language: str,
@@ -164,7 +164,7 @@ def announced_lines(
 
 
 def effective_lines(
-    changes: list[Mapping[str, Any]],
+    changes: Sequence[Mapping[str, Any]],
     section: Mapping[str, Any],
     primary: FuelType,
     language: str,
@@ -183,7 +183,7 @@ def effective_lines(
 
 
 def corrected_lines(
-    changes: list[Mapping[str, Any]],
+    changes: Sequence[Mapping[str, Any]],
     section: Mapping[str, Any],
     primary: FuelType,
     language: str,
@@ -678,14 +678,17 @@ class Notifier:
                         t["rec_saving_dropped"].format(saving=_money(saving, t))
                     )
         else:
-            saving = coordinator.potential_saving_full_tank(price_set)
-            if saving and current in (RECOMMENDATION_REFUEL_TODAY, RECOMMENDATION_WAIT):
+            potential = coordinator.potential_saving_full_tank(price_set)
+            if potential and current in (
+                RECOMMENDATION_REFUEL_TODAY,
+                RECOMMENDATION_WAIT,
+            ):
                 key = (
                     "rec_saving"
                     if current == RECOMMENDATION_REFUEL_TODAY
                     else "rec_saving_wait"
                 )
-                lines.append(t[key].format(saving=_money(saving, t)))
+                lines.append(t[key].format(saving=_money(potential, t)))
         if current == RECOMMENDATION_WAIT:
             streak += 1  # tomorrow's drop counts too
         if current in (RECOMMENDATION_WAIT, RECOMMENDATION_PRICE_DROPPED) and (
@@ -723,7 +726,7 @@ class Notifier:
         for service in self._services(target):
             try:
                 await self.hass.services.async_call(
-                    "notify", service, service_data, blocking=True
+                    "notify", service, dict(service_data), blocking=True
                 )
             except Exception:  # one phone must not stop the others
                 _LOGGER.warning(
@@ -814,14 +817,14 @@ class Notifier:
         return self._entity_tap(target, entity_id or self._rec_entity())
 
 
-def _is_future(changes: list[Mapping[str, Any]]) -> bool:
+def _is_future(changes: Sequence[Mapping[str, Any]]) -> bool:
     """Whether the changes are about a day after today (still "tomorrow")."""
     today = dt_util.now().date().isoformat()
     return any(str(c.get("effective_date", "")) > today for c in changes)
 
 
 def lines_fuel(
-    changes: list[Mapping[str, Any]], section: Mapping[str, Any], primary: FuelType
+    changes: Sequence[Mapping[str, Any]], section: Mapping[str, Any], primary: FuelType
 ) -> str | None:
     """The first fuel of ``changes`` the section selects (for the tap target)."""
     want = _wanted(section.get("fuels", [FUEL_CHOICE_PRIMARY]), primary)

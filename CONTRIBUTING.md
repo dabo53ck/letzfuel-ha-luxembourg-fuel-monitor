@@ -19,7 +19,7 @@ For questions about how to use it, use
 
    ```bash
    pip install -r requirements-test.txt
-   ruff check . && ruff format --check . && pytest
+   ruff check . && ruff format --check . && mypy && pytest
    ```
 
 4. Add a line to the `Unreleased` part of [CHANGELOG.md](CHANGELOG.md).

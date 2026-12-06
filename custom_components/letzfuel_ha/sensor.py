@@ -111,8 +111,6 @@ def _change_value(
         return 0.0
     current = coordinator.display_price(fp.current)
     previous = coordinator.display_price(fp.previous)
-    if current is None or previous is None:
-        return None
     return round(current - previous, 4)
 
 
@@ -182,7 +180,7 @@ def _tomorrow_attrs(
         return {}
     delta = coordinator.display_price(fp.upcoming) - coordinator.display_price(
         fp.current
-    )  # type: ignore[operator]
+    )
     return {
         "effective_date": fp.upcoming.effective_date.isoformat(),
         "change_vs_today": round(delta, 4),

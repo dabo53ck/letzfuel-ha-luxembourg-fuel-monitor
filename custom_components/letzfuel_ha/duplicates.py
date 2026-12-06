@@ -81,5 +81,7 @@ async def async_check_duplicates(
             "automations": names,
             "blueprint_url": NEW_BLUEPRINT_URL,
         },
-        data={"automations": automations},
+        # Home Assistant keeps the list as it is; its type hint only names
+        # single values.
+        data={"automations": automations},  # type: ignore[dict-item]
     )

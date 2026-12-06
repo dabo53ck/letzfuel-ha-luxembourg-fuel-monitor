@@ -6,6 +6,8 @@ change to the integration.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from aiohttp import ClientSession
 
 from .base import (
@@ -17,7 +19,7 @@ from .base import (
 )
 from .petrol_lu import PetrolLuProvider
 
-_PROVIDER_CLASSES: dict[str, type[FuelProvider]] = {
+_PROVIDER_CLASSES: dict[str, Callable[[ClientSession], FuelProvider]] = {
     PetrolLuProvider.key: PetrolLuProvider,
 }
 

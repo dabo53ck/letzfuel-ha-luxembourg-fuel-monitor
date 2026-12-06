@@ -15,8 +15,9 @@ import json
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
-from aiohttp import ClientError, ClientSession
+from aiohttp import ClientError, ClientSession, ClientTimeout
 
 from ..const import USER_AGENT, VAT_DIVISOR
 from ..models import FuelType, PricePoint
@@ -48,13 +49,13 @@ class LiveSheetAnnouncements:
         """Fetch the sheet and return its future-dated rows."""
         return parse_sheet(await self._async_fetch(), today)
 
-    async def _async_fetch(self) -> dict:
+    async def _async_fetch(self) -> dict[str, Any]:
         """GET the sheet JSON."""
         try:
             async with self._session.get(
                 LIVE_SHEET_URL,
                 headers={"User-Agent": USER_AGENT},
-                timeout=_REQUEST_TIMEOUT,
+                timeout=ClientTimeout(total=_REQUEST_TIMEOUT),
             ) as response:
                 if response.status != 200:
                     raise ProviderConnectionError(
@@ -75,7 +76,7 @@ class LiveSheetAnnouncements:
         return data
 
 
-def parse_sheet(data: dict, today: date) -> AnnouncementResult:
+def parse_sheet(data: dict[str, Any], today: date) -> AnnouncementResult:
     """Turn the sheet payload into an :class:`AnnouncementResult`.
 
     Pure function -- unit tested directly.
@@ -116,12 +117,12 @@ def parse_sheet(data: dict, today: date) -> AnnouncementResult:
                 price_incl_vat=incl,
                 price_excl_vat=(incl / VAT_DIVISOR).quantize(Decimal("0.0001")),
             )
-            for fuel, incl in prices.items()
+            for fuel, incl in complete[day].items()
         )
     return AnnouncementResult(latest_date=latest, points=points, rows=complete)
 
 
-def _resolve_columns(rows: list) -> dict[FuelType, int]:
+def _resolve_columns(rows: list[Any]) -> dict[FuelType, int]:
     """Map each fuel to its column index from the ``Date`` header row."""
     for row in rows:
         if not isinstance(row, list) or not row:

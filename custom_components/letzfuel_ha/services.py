@@ -7,7 +7,8 @@ send_notification sends one notification type to the recipients now.
 
 from __future__ import annotations
 
-import voluptuous as vol
+from typing import cast
+
 from homeassistant.core import (
     HomeAssistant,
     ServiceCall,
@@ -17,6 +18,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.util.json import JsonValueType
 
 from .const import (
     ATTR_CONSUMPTION,
@@ -35,6 +37,7 @@ from .const import (
     SERVICE_SEND_NOTIFICATION,
 )
 from .coordinator import LuxFuelCoordinator
+from .helpers import vol
 from .models import FuelType
 
 _FILL_COST_SCHEMA = vol.Schema(
@@ -79,7 +82,8 @@ def _get_coordinator(hass: HomeAssistant) -> LuxFuelCoordinator:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="not_configured"
         )
-    return entries[0].runtime_data
+    coordinator: LuxFuelCoordinator = entries[0].runtime_data
+    return coordinator
 
 
 def _resolve_fuel(coordinator: LuxFuelCoordinator, raw: str | None) -> FuelType:
@@ -157,7 +161,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         results = await coordinator.notifier.async_send_now(
             call.data[ATTR_TYPE], targets, preview=call.data[ATTR_PREVIEW]
         )
-        return {"results": results}
+        return {"results": cast("list[JsonValueType]", results)}
 
     hass.services.async_register(
         DOMAIN,
