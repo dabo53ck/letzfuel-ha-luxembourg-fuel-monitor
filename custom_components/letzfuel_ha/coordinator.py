@@ -8,10 +8,16 @@ import random
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, overload
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import (
@@ -94,7 +100,7 @@ _STORE_VERSION = 1
 type LuxFuelConfigEntry = ConfigEntry[LuxFuelCoordinator]
 
 
-class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
+class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
     """Polls the fuel price provider and drives change detection."""
 
     config_entry: LuxFuelConfigEntry
@@ -566,20 +572,24 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
                     ann_date, ann_price, ann_base = None, None, None
 
             # -- announce a new next-day change (once per day and value) --
-            if fp.has_pending_change and up_date not in (ann_date, resolved):
+            if (
+                fp.upcoming is not None
+                and fp.has_pending_change
+                and up_date not in (ann_date, resolved)
+            ):
                 seen_this = (
                     prev.get("upcoming_date") == up_date
                     and prev.get("upcoming_price") == up_price
                 )
                 if not seen_this:
-                    delta = fp.upcoming.price_incl_vat - fp.current.price_incl_vat
+                    change = fp.upcoming.price_incl_vat - fp.current.price_incl_vat
                     announced.append(
                         {
                             "fuel": key,
                             "current_price": float(fp.current.price_incl_vat),
                             "upcoming_price": float(fp.upcoming.price_incl_vat),
-                            "delta": round(float(delta), 4),
-                            "direction": "up" if delta > 0 else "down",
+                            "delta": round(float(change), 4),
+                            "direction": "up" if change > 0 else "down",
                             "effective_date": up_date,
                         }
                     )
@@ -789,7 +799,7 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
             self._level_entity_unsub = None
 
     @callback
-    def _async_level_entity_changed(self, _event: Event) -> None:
+    def _async_level_entity_changed(self, _event: Event[EventStateChangedData]) -> None:
         self.async_update_listeners()
 
     @callback
@@ -843,7 +853,9 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
     @property
     def level_source(self) -> str:
         """Whether the fuel level comes from the manual slider or an entity."""
-        return option_value(self.config_entry, CONF_LEVEL_SOURCE, LEVEL_SOURCE_MANUAL)
+        return str(
+            option_value(self.config_entry, CONF_LEVEL_SOURCE, LEVEL_SOURCE_MANUAL)
+        )
 
     @property
     def level_entity_id(self) -> str | None:
@@ -871,7 +883,8 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
         or outside 0-100 -- yields ``None`` so the refill sensor degrades to
         "unknown" instead of showing a wrong figure.
         """
-        state = self.hass.states.get(self.level_entity_id)
+        entity_id = self.level_entity_id
+        state = self.hass.states.get(entity_id) if entity_id else None
         if state is None or state.state in ("unknown", "unavailable", "", None):
             return None
         try:
@@ -896,7 +909,7 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
 
     @property
     def use_incl_vat(self) -> bool:
-        return (
+        return bool(
             option_value(self.config_entry, OPT_PRICE_DISPLAY, DEFAULT_PRICE_DISPLAY)
             != PRICE_DISPLAY_EXCL
         )
@@ -942,6 +955,12 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
             return []
         return self.data.recent_history.get(fuel, [])
 
+    @overload
+    def display_price(self, point: PricePoint) -> float: ...
+
+    @overload
+    def display_price(self, point: PricePoint | None) -> float | None: ...
+
     def display_price(self, point: PricePoint | None) -> float | None:
         if point is None:
             return None
@@ -961,8 +980,6 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet]):
             return None
         today = self.display_price(fp.current)
         tomorrow = self.display_price(fp.upcoming)
-        if today is None or tomorrow is None:
-            return None
         return round(abs(round(tomorrow - today, 4)) * self.tank_size, 2)
 
 

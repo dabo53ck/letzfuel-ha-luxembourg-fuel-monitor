@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import voluptuous as vol
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -83,7 +82,7 @@ from .const import (
     RECOMMENDATION_WAIT,
     SUBENTRY_NOTIFICATION,
 )
-from .helpers import option_value
+from .helpers import option_value, vol
 from .models import FuelType
 from .notification_texts import SUPPORTED_LANGUAGES
 from .notifications import default_language

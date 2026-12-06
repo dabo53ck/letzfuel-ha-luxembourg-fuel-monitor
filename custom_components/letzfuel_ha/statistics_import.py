@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, timedelta
+from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -108,14 +109,14 @@ def _daily_statistics(
     today: date,
     *,
     use_incl_vat: bool = True,
-) -> list:
+) -> list[Any]:
     """Forward-fill the change points into one statistics row per day.
 
     The prices follow the price display setting, so the imported history lines
     up with the values the sensor records from now on.
     """
     tz = dt_util.get_default_time_zone()
-    rows: list = []
+    rows: list[Any] = []
     idx = 0
     current_price: float | None = None
     day = max(since, points[0].effective_date)

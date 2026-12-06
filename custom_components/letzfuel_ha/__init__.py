@@ -131,7 +131,7 @@ def _async_watch_duplicates(hass: HomeAssistant, entry: LuxFuelConfigEntry) -> N
     """Re-check for duplicate notifications whenever automations change."""
 
     @callback
-    def _schedule(_event: Event | HomeAssistant | None = None) -> None:
+    def _schedule(_event: Event[Any] | HomeAssistant | None = None) -> None:
         entry.async_create_background_task(
             hass, async_check_duplicates(hass, entry), "letzfuel_ha_duplicates"
         )
