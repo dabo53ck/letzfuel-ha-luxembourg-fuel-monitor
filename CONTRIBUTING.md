@@ -28,3 +28,9 @@ For questions about how to use it, use
 
 Home Assistant does not run on native Windows; run the tests on Linux, macOS,
 WSL or in a container.
+
+## AI-assisted contributions
+
+AI help is welcome. Say in the pull request which tool you used and for what.
+You are responsible for every line you submit, so read and test it yourself.
+[AI-DECLARATION.md](AI-DECLARATION.md) describes how this project uses AI.
