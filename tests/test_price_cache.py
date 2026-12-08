@@ -26,7 +26,11 @@ from custom_components.letzfuel_ha.providers.base import (
     ProviderConnectionError,
     ProviderParseError,
 )
-from custom_components.letzfuel_ha.providers.guichet_lu import GUICHET_URL
+from custom_components.letzfuel_ha.providers.guichet_lu import (
+    GUICHET_URL,
+    GuichetLuProvider,
+)
+from custom_components.letzfuel_ha.providers.petrol_lu import PetrolLuProvider
 from custom_components.letzfuel_ha.statistics_import import (
     async_import_history_statistics,
 )
@@ -359,6 +363,15 @@ def _guichet_calls(aioclient_mock: AiohttpClientMocker) -> int:
     return sum(1 for call in aioclient_mock.mock_calls if str(call[1]) == GUICHET_URL)
 
 
+def _assert_source(hass: HomeAssistant, provider: type) -> None:
+    """Both sensors name the source the shown prices came from."""
+    for entity_id in (PRICE, LAST_UPDATE):
+        attrs = hass.states.get(entity_id).attributes
+        assert attrs["source"] == provider.name, entity_id
+        assert attrs["source_url"] == provider.source_url, entity_id
+        assert attrs["attribution"] == provider.attribution, entity_id
+
+
 async def test_guichet_prices_while_petrol_lu_is_down(
     hass: HomeAssistant,
     hass_storage,
@@ -396,6 +409,8 @@ async def test_guichet_prices_while_petrol_lu_is_down(
     assert attrs["last_fetch_success"] is True
     assert attrs["data_from_cache"] is False
     assert attrs["fallback_source"] == "guichet.lu"
+    _assert_source(hass, GuichetLuProvider)
+    assert [c.data["provider"] for c in changed] == [GuichetLuProvider.name]
     assert coordinator.source_failing_since is not None
     saved = hass_storage[_cache_key(config_entry)]["data"]
     assert [today.isoformat(), "diesel", "1.772", "1.5145"] in saved["points"]
@@ -411,6 +426,7 @@ async def test_guichet_prices_while_petrol_lu_is_down(
     attrs = hass.states.get(LAST_UPDATE).attributes
     assert attrs["fallback_source"] is None
     assert attrs["data_from_cache"] is False
+    _assert_source(hass, PetrolLuProvider)
     assert "failing_since" not in hass_storage[_cache_key(config_entry)]["data"]
     await _unload(hass, config_entry)
 

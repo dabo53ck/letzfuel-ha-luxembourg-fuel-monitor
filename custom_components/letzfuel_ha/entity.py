@@ -39,7 +39,6 @@ class LuxFuelEntity(CoordinatorEntity[LuxFuelCoordinator]):
     def __init__(self, coordinator: LuxFuelCoordinator) -> None:
         """Attach the coordinator and describe the (single) service device."""
         super().__init__(coordinator)
-        self._attr_attribution = coordinator.provider.attribution
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.config_entry.entry_id)},
             name="LëtzFuel HA",
@@ -48,3 +47,9 @@ class LuxFuelEntity(CoordinatorEntity[LuxFuelCoordinator]):
             configuration_url=coordinator.provider.source_url,
             entry_type=DeviceEntryType.SERVICE,
         )
+
+    @property
+    def attribution(self) -> str | None:
+        """The source of the shown prices; it changes while guichet.lu stands in."""
+        data = self.coordinator.data
+        return data.attribution if data else self.coordinator.provider.attribution

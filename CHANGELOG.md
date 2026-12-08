@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- While the prices come from guichet.lu, the `source`, `source_url` and
+  `attribution` attributes and the `provider` field of the price events now
+  name guichet.lu. Before, they kept naming petrol.lu.
+
 ## [v0.3.1-rc.1] - 2026-12-08
 
 ### Changed

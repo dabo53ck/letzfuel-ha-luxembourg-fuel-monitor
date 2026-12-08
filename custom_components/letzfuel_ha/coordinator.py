@@ -208,7 +208,10 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         fetched, cached_at = await self._async_get_history()
         self._official = {(p.fuel, p.effective_date): p.price_incl_vat for p in fetched}
         history = await self._async_merge_announcements(fetched)
-        price_set = build_price_set(history, self.tracked_fuels, self.provider)
+        # Name the source the shown prices came from, also while guichet.lu
+        # stands in for the provider.
+        source = self.price_fallback if self.fallback_source else self.provider
+        price_set = build_price_set(history, self.tracked_fuels, source)
         if cached_at is None:
             await self._async_save_cache(fetched, price_set.fetched_at)
         else:
