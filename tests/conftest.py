@@ -22,11 +22,12 @@ from custom_components.letzfuel_ha.const import (
 )
 from custom_components.letzfuel_ha.models import FuelType
 from custom_components.letzfuel_ha.providers.backup_feed import BACKUP_FEED_URL
+from custom_components.letzfuel_ha.providers.guichet_lu import GUICHET_URL
 from custom_components.letzfuel_ha.providers.live_sheet import LIVE_SHEET_URL
 from custom_components.letzfuel_ha.providers.petrol_lu import SOURCE_URL
 
 from .ha_testing import AiohttpClientMocker, MockConfigEntry
-from .helpers import build_petrol_lu_html, lu_midnight, sheet_json
+from .helpers import build_guichet_html, build_petrol_lu_html, lu_midnight, sheet_json
 
 D = Decimal
 
@@ -113,6 +114,8 @@ def mock_petrol_lu(
         sheet_payload: dict | None = None,
         sheet_status: int = 200,
         petrol_status: int = 200,
+        guichet_set: tuple | None = None,
+        guichet_status: int = 200,
     ) -> None:
         aioclient_mock.clear_requests()
         aioclient_mock.get(
@@ -150,6 +153,15 @@ def mock_petrol_lu(
                     )
                 ]
             ),
+        )
+
+        # guichet.lu, only asked while petrol.lu fails: by default it shows the
+        # newest row of ``entries``. ``guichet_set`` is ``(day, {fuel: incl})``.
+        if guichet_set is None:
+            day, prices = max(entries, key=lambda e: e[0])
+            guichet_set = (day, {fuel: incl for fuel, (incl, _) in prices.items()})
+        aioclient_mock.get(
+            GUICHET_URL, status=guichet_status, text=build_guichet_html(*guichet_set)
         )
 
     _set(price_entries)

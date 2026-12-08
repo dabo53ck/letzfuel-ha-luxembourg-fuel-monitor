@@ -395,14 +395,16 @@ async def test_parse_error_issue_raised_and_cleared(
     ):
         await coordinator.async_refresh()
 
-    # The last known prices carry on (see test_price_cache.py).
-    assert coordinator.using_cached_prices
+    # guichet.lu stands in meanwhile (see test_price_cache.py).
+    assert coordinator.source_failing_since is not None
+    assert coordinator.fallback_source == "guichet.lu"
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PARSE_ERROR)
     assert issue is not None
     assert issue.translation_placeholders == {"error": "boom"}
 
     await coordinator.async_refresh()
-    assert not coordinator.using_cached_prices
+    assert coordinator.source_failing_since is None
+    assert coordinator.fallback_source is None
     assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PARSE_ERROR) is None
 
 

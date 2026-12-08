@@ -60,3 +60,40 @@ def sheet_json(rows: list[tuple[date, dict[FuelType, str]]]) -> dict:
         cells = [f"{prices[f]} €" if f in prices else "" for f in order]
         table.append([day.strftime("%d.%m.%Y"), *cells, ""])
     return {"data": [table], "sheetNames": ["Sheet1"], "refreshed": "2026-09-25"}
+
+
+_GUICHET_LABELS = {
+    FuelType.SP95: "Essence 95 Oct. (euros/l)",
+    FuelType.SP98: "Essence 98 Oct. (euros/l)",
+    FuelType.DIESEL: "Gasoil diesel (euros/l)",
+}
+_FR_MONTHS = (
+    "janvier février mars avril mai juin juillet août septembre octobre "
+    "novembre décembre"
+).split()
+
+
+def build_guichet_html(day: date, prices: dict[FuelType, Decimal]) -> str:
+    """Render a guichet.lu-shaped page with one price set valid from ``day``.
+
+    ``prices`` holds the price incl. VAT per fuel; the excl. VAT column is
+    worked out from it, as on the real page.
+    """
+    rows = "".join(
+        f'<tr><th scope="row">{_GUICHET_LABELS[fuel]}</th>'
+        f"<td>{str((price / Decimal('1.17')).quantize(Decimal('0.0001'))).replace('.', ',')}</td>"
+        f"<td>{str(price).replace('.', ',')}</td><td>/</td></tr>"
+        for fuel, price in prices.items()
+    )
+    heating = (
+        '<tr><th colspan="2">Gasoil chauffage 10 ppm S (euros/l)</th>'
+        "<td>1,0947</td><td>1,248</td><td>-0,067</td></tr>"
+    )
+    when = f"{day.day:02d} {_FR_MONTHS[day.month - 1]} {day.year}"
+    return (
+        "<html><body><table><caption>Prix des carburants</caption>"
+        f"<tbody>{rows}</tbody></table>"
+        f"<table><tbody>{heating}</tbody></table>"
+        f"<p>Prix applicables à partir du <strong>{when}</strong></p>"
+        "</body></html>"
+    )

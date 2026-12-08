@@ -283,8 +283,8 @@
       "description": "The newest published price is {age_days} days old. The source may have stopped publishing or has changed. Check the price page and the integration logs."
     },
     "source_unavailable": {
-      "title": "Fuel prices can't be updated",
-      "description": "The price source has not answered since {since}. The last known prices are shown meanwhile and update again as soon as the source is back. If this lasts for days, check the integration logs."
+      "title": "petrol.lu can't be reached",
+      "description": "petrol.lu has not answered since {since}. Meanwhile the current prices come from guichet.lu, the government portal; if that fails too, the last known prices are shown. If this lasts for days, check the integration logs."
     },
     "parse_error": {
       "title": "Cannot read the fuel price source",

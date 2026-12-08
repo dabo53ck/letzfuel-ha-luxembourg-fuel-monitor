@@ -283,8 +283,8 @@
       "description": "Il prezzo pubblicato più recente ha {age_days} giorni. La fonte potrebbe aver smesso di pubblicare o essere cambiata. Controlla la pagina dei prezzi e i log dell'integrazione."
     },
     "source_unavailable": {
-      "title": "I prezzi dei carburanti non possono essere aggiornati",
-      "description": "La fonte dei prezzi non risponde dal {since}. Nel frattempo vengono mostrati gli ultimi prezzi noti, che si aggiorneranno non appena la fonte sarà di nuovo disponibile. Se dura diversi giorni, controlla i log dell'integrazione."
+      "title": "petrol.lu non è raggiungibile",
+      "description": "petrol.lu non risponde dal {since}. Nel frattempo i prezzi attuali provengono da guichet.lu, il portale dello Stato; se anche questo non risponde, vengono mostrati gli ultimi prezzi noti. Se dura diversi giorni, controlla i log dell'integrazione."
     },
     "parse_error": {
       "title": "Impossibile leggere la fonte dei prezzi del carburante",

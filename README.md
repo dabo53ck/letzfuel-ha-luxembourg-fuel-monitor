@@ -49,7 +49,7 @@ answers:
 | **Vehicle analytics** | full-tank / refill / cost-change sensors (when a tank size is set); fuel level from a live `number` slider or read from another entity |
 | **Actions** | `calculate_fill_cost`, `calculate_trip_cost` (with a response), `send_notification` |
 | **History** | On setup, past prices are imported into Home Assistant long-term statistics |
-| **Robustness** | Keeps the last known prices while petrol.lu is down, also across a restart; diagnostics; repair issues when the source is down for 12 hours, stale or unparseable, the announcement feed is unusable, or notifications would arrive twice |
+| **Robustness** | While petrol.lu is down, takes the current prices from guichet.lu, or keeps the last known prices, also across a restart; diagnostics; repair issues when the source is down for 12 hours, stale or unparseable, the announcement feed is unusable, or notifications would arrive twice |
 | **i18n** | English, French, German, Luxembourgish, Portuguese, Italian |
 
 ---
@@ -57,7 +57,7 @@ answers:
 ## Requirements
 
 - Home Assistant **2026.7** or newer
-- Internet access to petrol.lu
+- Internet access to petrol.lu (and to guichet.lu, asked while petrol.lu is down)
 
 Only one instance can be added.
 
@@ -145,6 +145,14 @@ still has nothing for tomorrow from 18:15, a backup feed is asked too (always
 after the feed has answered). Implausible values are ignored, and petrol.lu
 always has the final say: if its official price turns out different from what
 was announced, a correction follows. You can turn this off in the options.
+
+While petrol.lu can't be reached or read, the current maximum prices come from
+[guichet.lu](https://guichet.public.lu/fr/citoyens/outils/prix-prod-petrol.html),
+the government portal, which publishes the same prices, usually around noon
+the day before they apply. It only shows the current set; the earlier prices
+are the ones petrol.lu showed before it went down. Like petrol.lu, guichet.lu
+has the final say over an announced price. Once petrol.lu answers, guichet.lu
+is no longer asked.
 
 ---
 
@@ -265,7 +273,7 @@ These are the entity ID slugs; the services take `diesel` / `sp95` / `sp98`.
 | --- | --- | --- |
 | `binary_sensor.*_price_change_pending` | `on` when a differing next-day price is published | `affected_fuels`, `deltas`, `effective_date` |
 | `sensor.*_refuel_recommendation` | `refuel_today` / `wait` / `no_change` / `price_dropped` / `awaiting_price` | `primary_fuel`, `today_price`, `tomorrow_price`, `delta`, `potential_saving_full_tank`, `previous_price`, `price_drop`, `drops_in_a_row` |
-| `sensor.*_last_price_update` | timestamp the current price took effect | `last_fetch_success`, `data_from_cache`, `fetched_at`, `source`, `source_url` |
+| `sensor.*_last_price_update` | timestamp the current price took effect | `last_fetch_success`, `data_from_cache`, `fallback_source`, `fetched_at`, `source`, `source_url` |
 | `sensor.*_days_since_last_change` *(disabled by default)* | integer days | - |
 
 `price_dropped` replaces `awaiting_price` on a day the price dropped (by at
@@ -274,12 +282,14 @@ is known. `previous_price` is the price before today's, `price_drop` how much
 cheaper today's price is (only on the day it dropped), `drops_in_a_row` how
 many price changes in a row, up to today, were drops.
 
-If petrol.lu can't be reached or read, the integration keeps showing the last
-known prices, also after a restart, and tries again on its usual schedule.
-Meanwhile `last_fetch_success` is `false`, `data_from_cache` is `true` and
-`fetched_at` says when those prices were fetched. After 12 hours a repair
-issue appears; it goes away once petrol.lu answers again. Only a fresh
-install, with no prices saved yet, waits for petrol.lu before it starts.
+If petrol.lu can't be reached or read, the current prices come from
+guichet.lu (see [Data sources](#data-sources)) and `fallback_source` is
+`guichet.lu`. If guichet.lu fails as well, the integration keeps showing the
+last known prices, also after a restart: `last_fetch_success` is then `false`,
+`data_from_cache` is `true` and `fetched_at` says when those prices were
+fetched. Both try again on the usual schedule. After 12 hours without petrol.lu
+a repair issue appears; it goes away once petrol.lu answers again. A fresh
+install only waits if neither petrol.lu nor guichet.lu answers.
 
 `potential_saving_full_tank` is the difference between today's and tomorrow's
 announced price, as an absolute value, times the tank size; empty without a
@@ -515,14 +525,16 @@ cards:
 
 ## Troubleshooting
 
-- **Prices don't change and `last_fetch_success` is `false`:** petrol.lu can't
-  be reached or read. The last known prices stay (`data_from_cache` is `true`)
-  and the integration tries again on its own; after 12 hours a repair issue
-  appears. Check whether [petrol.lu](https://www.petrol.lu/en/official-prices/)
-  opens in a browser.
+- **Repair issue "petrol.lu can't be reached":** petrol.lu has not answered
+  for 12 hours. The prices come from guichet.lu meanwhile (`fallback_source`
+  is `guichet.lu`); nothing to do. Check whether
+  [petrol.lu](https://www.petrol.lu/en/official-prices/) opens in a browser.
+- **Prices don't change and `last_fetch_success` is `false`:** neither
+  petrol.lu nor guichet.lu can be reached or read. The last known prices stay
+  (`data_from_cache` is `true`) and the integration tries again on its own.
 - **Setup keeps retrying right after installing:** a fresh install has no
-  saved prices yet and waits until petrol.lu answers. Nothing to do; it
-  finishes by itself.
+  saved prices yet and waits until petrol.lu or guichet.lu answers. Nothing to
+  do; it finishes by itself.
 - **Tomorrow's price only shows up late in the evening:** the announcement
   feed was unusable, or *Fetch tomorrow's announced price* is off (see
   [Configuration](#configuration)). After 3 days a repair issue says so.
@@ -542,7 +554,6 @@ cards:
 - The prices are the official **maximum** prices. Many stations charge exactly
   that, some less; always check the price at the pump.
 - Only one instance can be added.
-- A fresh install while petrol.lu is down waits for petrol.lu before it starts.
 
 ## Removal
 

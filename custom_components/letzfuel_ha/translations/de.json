@@ -283,8 +283,8 @@
       "description": "Der neueste veröffentlichte Preis ist {age_days} Tage alt. Die Quelle veröffentlicht möglicherweise nichts mehr oder hat sich geändert. Prüfen Sie die Preisseite und die Integrationsprotokolle."
     },
     "source_unavailable": {
-      "title": "Kraftstoffpreise können nicht aktualisiert werden",
-      "description": "Die Preisquelle antwortet seit {since} nicht. Bis dahin werden die zuletzt bekannten Preise angezeigt; sie werden wieder aktualisiert, sobald die Quelle erreichbar ist. Dauert das mehrere Tage, prüfen Sie die Integrationsprotokolle."
+      "title": "petrol.lu ist nicht erreichbar",
+      "description": "petrol.lu antwortet seit {since} nicht. In der Zwischenzeit kommen die aktuellen Preise von guichet.lu, dem Portal des Staates; fällt auch das aus, werden die zuletzt bekannten Preise angezeigt. Dauert das mehrere Tage, prüfen Sie die Integrationsprotokolle."
     },
     "parse_error": {
       "title": "Preisquelle kann nicht gelesen werden",

@@ -14,20 +14,27 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.letzfuel_ha.const import (
     DOMAIN,
+    EVENT_PRICE_CHANGE_CORRECTED,
+    EVENT_PRICE_CHANGED,
     ISSUE_PARSE_ERROR,
     ISSUE_SOURCE_UNAVAILABLE,
     RECENT_HISTORY_DAYS,
     SOURCE_UNAVAILABLE_ISSUE_HOURS,
 )
 from custom_components.letzfuel_ha.models import FuelType
-from custom_components.letzfuel_ha.providers.base import ProviderParseError
+from custom_components.letzfuel_ha.providers.base import (
+    ProviderConnectionError,
+    ProviderParseError,
+)
+from custom_components.letzfuel_ha.providers.guichet_lu import GUICHET_URL
 from custom_components.letzfuel_ha.statistics_import import (
     async_import_history_statistics,
 )
 
-from .ha_testing import MockConfigEntry
+from .ha_testing import AiohttpClientMocker, MockConfigEntry
 
 PRICE = "sensor.letzfuel_ha_diesel_price"
+TOMORROW = "sensor.letzfuel_ha_diesel_price_tomorrow"
 LAST_UPDATE = "sensor.letzfuel_ha_last_price_update"
 
 
@@ -47,10 +54,24 @@ async def _unload(hass: HomeAssistant, entry: MockConfigEntry) -> None:
         await hass.async_block_till_done()
 
 
-def _source_down(mock_petrol_lu, price_entries, coordinator, status: int = 500) -> None:
-    """Make petrol.lu answer ``status`` and skip the provider's short memory cache."""
-    mock_petrol_lu(price_entries, petrol_status=status)
+def _source_down(
+    mock_petrol_lu,
+    price_entries,
+    coordinator,
+    status: int = 500,
+    guichet_status: int = 500,
+    **kwargs,
+) -> None:
+    """Make petrol.lu answer ``status`` and skip the short page caches.
+
+    guichet.lu fails as well unless asked otherwise, so the saved prices are
+    what is left.
+    """
+    mock_petrol_lu(
+        price_entries, petrol_status=status, guichet_status=guichet_status, **kwargs
+    )
     coordinator.provider._cache = None
+    coordinator.price_fallback._cache = None
 
 
 def _stored_cache(fetched_at: str) -> dict:
@@ -78,7 +99,7 @@ async def test_setup_uses_last_known_prices_while_source_is_down(
     """With saved prices, a petrol.lu error at start-up doesn't block setup."""
     fetched_at = (dt_util.utcnow() - timedelta(hours=3)).isoformat()
     hass_storage[_cache_key(config_entry)] = _stored_cache(fetched_at)
-    mock_petrol_lu(price_entries, petrol_status=500)
+    mock_petrol_lu(price_entries, petrol_status=500, guichet_status=500)
 
     await _setup(hass, config_entry)
 
@@ -91,11 +112,11 @@ async def test_setup_uses_last_known_prices_while_source_is_down(
     await _unload(hass, config_entry)
 
 
-async def test_setup_without_saved_prices_still_retries(
+async def test_setup_retries_when_both_sources_fail(
     hass: HomeAssistant, mock_petrol_lu, price_entries, config_entry
 ) -> None:
-    """A fresh install has nothing to fall back on: setup is retried."""
-    mock_petrol_lu(price_entries, petrol_status=500)
+    """A fresh install with petrol.lu and guichet.lu down: setup is retried."""
+    mock_petrol_lu(price_entries, petrol_status=500, guichet_status=500)
 
     await _setup(hass, config_entry)
 
@@ -136,13 +157,13 @@ async def test_update_during_an_outage_uses_the_last_prices_seen(
 ) -> None:
     """Updating from a version without saved prices while petrol.lu is down."""
     hass_storage[f"{DOMAIN}.{config_entry.entry_id}"] = _stored_last_seen()
-    mock_petrol_lu(price_entries, petrol_status=500)
+    mock_petrol_lu(price_entries, petrol_status=500, guichet_status=500)
 
     await _setup(hass, config_entry)
 
     assert config_entry.state is ConfigEntryState.LOADED
     assert hass.states.get(PRICE).state == "1.865"
-    assert hass.states.get("sensor.letzfuel_ha_diesel_price_tomorrow").state == "1.844"
+    assert hass.states.get(TOMORROW).state == "1.844"
     attrs = hass.states.get(LAST_UPDATE).attributes
     assert attrs["last_fetch_success"] is False
     assert attrs["data_from_cache"] is True
@@ -247,7 +268,7 @@ async def test_outage_start_survives_a_restart(
     stored = _stored_cache("2026-05-27T16:30:00+00:00")
     stored["data"]["failing_since"] = since.isoformat()
     hass_storage[_cache_key(config_entry)] = stored
-    mock_petrol_lu(price_entries, petrol_status=500)
+    mock_petrol_lu(price_entries, petrol_status=500, guichet_status=500)
 
     await _setup(hass, config_entry)
 
@@ -287,10 +308,17 @@ async def test_parse_error_keeps_the_prices_and_raises_its_issue(
     """An unreadable page also falls back, and still says why."""
     coordinator = init_integration.runtime_data
 
-    with patch.object(
-        coordinator.provider,
-        "async_get_history",
-        side_effect=ProviderParseError("boom"),
+    with (
+        patch.object(
+            coordinator.provider,
+            "async_get_history",
+            side_effect=ProviderParseError("boom"),
+        ),
+        patch.object(
+            coordinator.price_fallback,
+            "async_get_history",
+            side_effect=ProviderConnectionError("down too"),
+        ),
     ):
         await coordinator.async_refresh()
 
@@ -315,3 +343,147 @@ async def test_history_import_skipped_quietly_while_source_is_down(
 
     assert "Historical statistics import failed" not in caplog.text
     assert "Price history not imported" in caplog.text
+
+
+# -- guichet.lu while petrol.lu is down --------------------------------------
+
+D = Decimal
+GUICHET_TODAY = {
+    FuelType.DIESEL: D("1.772"),
+    FuelType.SP95: D("1.604"),
+    FuelType.SP98: D("1.698"),
+}
+
+
+def _guichet_calls(aioclient_mock: AiohttpClientMocker) -> int:
+    return sum(1 for call in aioclient_mock.mock_calls if str(call[1]) == GUICHET_URL)
+
+
+async def test_guichet_prices_while_petrol_lu_is_down(
+    hass: HomeAssistant,
+    hass_storage,
+    mock_petrol_lu,
+    price_entries,
+    config_entry,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """The issue #32 case: a new price from today on, petrol.lu still down."""
+    today = dt_util.now().date()
+    before_today = price_entries[:2]  # petrol.lu's last row is 8 days old
+    mock_petrol_lu(before_today)
+    await _setup(hass, config_entry)
+    coordinator = config_entry.runtime_data
+    changed: list = []
+    hass.bus.async_listen(EVENT_PRICE_CHANGED, changed.append)
+
+    _source_down(
+        mock_petrol_lu,
+        before_today,
+        coordinator,
+        guichet_status=200,
+        guichet_set=(today, GUICHET_TODAY),
+    )
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    state = hass.states.get(PRICE)
+    assert state.state == "1.772"
+    assert state.attributes["previous_price"] == 1.865
+    assert [
+        c["new_price"] for c in changed[0].data["changes"] if c["fuel"] == "diesel"
+    ] == [1.772]
+    attrs = hass.states.get(LAST_UPDATE).attributes
+    assert attrs["last_fetch_success"] is True
+    assert attrs["data_from_cache"] is False
+    assert attrs["fallback_source"] == "guichet.lu"
+    assert coordinator.source_failing_since is not None
+    saved = hass_storage[_cache_key(config_entry)]["data"]
+    assert [today.isoformat(), "diesel", "1.772", "1.5145"] in saved["points"]
+    assert saved["failing_since"] == coordinator.source_failing_since.isoformat()
+
+    # petrol.lu is back: its rows count again and guichet.lu is left alone.
+    _source_down(mock_petrol_lu, price_entries, coordinator, status=200)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert _guichet_calls(aioclient_mock) == 0
+    assert hass.states.get(PRICE).state == "1.865"
+    attrs = hass.states.get(LAST_UPDATE).attributes
+    assert attrs["fallback_source"] is None
+    assert attrs["data_from_cache"] is False
+    assert "failing_since" not in hass_storage[_cache_key(config_entry)]["data"]
+    await _unload(hass, config_entry)
+
+
+async def test_guichet_prices_survive_a_restart(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries, config_entry
+) -> None:
+    """What guichet.lu showed is kept for when it fails as well."""
+    today = dt_util.now().date()
+    mock_petrol_lu(price_entries, petrol_status=500, guichet_set=(today, GUICHET_TODAY))
+    await _setup(hass, config_entry)
+    assert hass.states.get(PRICE).state == "1.772"
+    await _unload(hass, config_entry)
+
+    mock_petrol_lu(price_entries, petrol_status=500, guichet_status=500)
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(PRICE).state == "1.772"
+    attrs = hass.states.get(LAST_UPDATE).attributes
+    assert attrs["data_from_cache"] is True
+    assert attrs["fallback_source"] is None
+    await _unload(hass, config_entry)
+
+
+async def test_fresh_install_while_petrol_lu_is_down(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries, config_entry
+) -> None:
+    """Nothing saved yet: guichet.lu's prices get the entry started."""
+    mock_petrol_lu(price_entries, petrol_status=500)
+
+    await _setup(hass, config_entry)
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(PRICE).state == "1.865"
+    attrs = hass.states.get(LAST_UPDATE).attributes
+    assert attrs["fallback_source"] == "guichet.lu"
+    assert hass_storage[_cache_key(config_entry)]["data"]["points"]
+    await _unload(hass, config_entry)
+
+
+async def test_guichet_row_for_tomorrow_corrects_an_announcement(
+    hass: HomeAssistant, mock_petrol_lu, price_entries, init_integration
+) -> None:
+    """guichet.lu lists tomorrow's price at noon; it overrules a wrong announcement.
+
+    On 2026-12-07 the announcement feed had a typo (1.722 for 1.772).
+    """
+    coordinator = init_integration.runtime_data
+    today = dt_util.now().date()
+    tomorrow = today + timedelta(days=1)
+    corrected: list = []
+    hass.bus.async_listen(EVENT_PRICE_CHANGE_CORRECTED, corrected.append)
+    coordinator._last_seen["diesel"].update(
+        announced_date=tomorrow.isoformat(),
+        announced_price="1.722",
+        announced_base="1.865",
+    )
+
+    _source_down(
+        mock_petrol_lu,
+        price_entries,
+        coordinator,
+        guichet_status=200,
+        guichet_set=(tomorrow, GUICHET_TODAY),
+    )
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert hass.states.get(PRICE).state == "1.865"
+    assert hass.states.get(TOMORROW).state == "1.772"
+    assert len(corrected) == 1
+    (change,) = corrected[0].data["changes"]
+    assert change["announced_price"] == 1.722
+    assert change["corrected_price"] == 1.772

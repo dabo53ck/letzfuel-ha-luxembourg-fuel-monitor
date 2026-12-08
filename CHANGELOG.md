@@ -6,9 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [v0.3.1-rc.1] - 2026-12-08
+
 ### Changed
 
+- The repair issue for a long petrol.lu outage is now called "petrol.lu can't
+  be reached" and says where the prices come from in the meantime. The last
+  price update sensor has a new attribute, `fallback_source`.
 - Tests and CI: the code is now type-checked with mypy in strict mode.
+
+### Fixed
+
+- **Prices no longer stay on the old value while petrol.lu is down** (#32).
+  Until petrol.lu answers again, the current maximum prices come from
+  guichet.lu, the government portal. Before, a price announced for the next day
+  was dropped at midnight, and the current price stayed on petrol.lu's last
+  value. A fresh install made during an outage now starts with guichet.lu's
+  prices instead of waiting.
 
 ## [v0.3.0] - 2026-12-04
 

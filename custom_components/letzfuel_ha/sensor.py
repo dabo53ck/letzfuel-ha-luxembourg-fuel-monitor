@@ -247,6 +247,7 @@ def _last_update_attrs(
         "last_fetch_success": coordinator.last_update_success
         and not coordinator.using_cached_prices,
         "data_from_cache": coordinator.using_cached_prices,
+        "fallback_source": coordinator.fallback_source,
         "fetched_at": data.fetched_at.isoformat() if data else None,
         "source": data.provider_name if data else None,
         "source_url": data.source_url if data else None,
