@@ -12,7 +12,7 @@ from homeassistant.config_entries import (
     OptionsFlow,
     SubentryFlowResult,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import SectionConfig, section
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -91,6 +91,7 @@ from .providers import (
     ProviderParseError,
     get_provider,
 )
+from .providers.guichet_lu import GuichetLuProvider
 
 _FUEL_OPTIONS = [f.value for f in FuelType]
 _TITLE = "LëtzFuel HA"
@@ -129,6 +130,30 @@ def _level_entity_select() -> EntitySelector:
     )
 
 
+async def _async_source_error(hass: HomeAssistant) -> str | None:
+    """None if prices can be read, else the error key for the form.
+
+    The coordinator takes the prices from guichet.lu while petrol.lu fails,
+    so the setup goes on if either of them can be read. If both fail, a
+    parse error wins over a connection error: it needs a fix in the code.
+    """
+    session = async_get_clientsession(hass)
+    failures: list[str] = []
+    for provider in (
+        get_provider(DEFAULT_PROVIDER, session),
+        GuichetLuProvider(session),
+    ):
+        try:
+            await provider.async_get_history()
+        except ProviderParseError:
+            failures.append("parse_error")
+        except ProviderConnectionError:
+            failures.append("cannot_connect")
+        else:
+            return None
+    return "parse_error" if "parse_error" in failures else "cannot_connect"
+
+
 class LuxFuelConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the initial configuration."""
 
@@ -154,15 +179,9 @@ class LuxFuelConfigFlow(ConfigFlow, domain=DOMAIN):
             if not _primary_is_tracked(user_input):
                 errors["base"] = "primary_not_tracked"
             else:
-                provider = get_provider(
-                    DEFAULT_PROVIDER, async_get_clientsession(self.hass)
-                )
-                try:
-                    await provider.async_get_history()
-                except ProviderParseError:
-                    errors["base"] = "parse_error"
-                except ProviderConnectionError:
-                    errors["base"] = "cannot_connect"
+                error = await _async_source_error(self.hass)
+                if error:
+                    errors["base"] = error
 
             if not errors:
                 self._data = {

@@ -21,6 +21,7 @@ from custom_components.letzfuel_ha.const import (
     OPT_TREND_WINDOW_DAYS,
 )
 from custom_components.letzfuel_ha.models import FuelType
+from custom_components.letzfuel_ha.providers.guichet_lu import GUICHET_URL
 from custom_components.letzfuel_ha.providers.petrol_lu import SOURCE_URL
 
 
@@ -52,21 +53,51 @@ async def test_user_flow_happy_path(hass: HomeAssistant, mock_petrol_lu) -> None
     assert result["data"][CONF_PRIMARY_FUEL] == FuelType.DIESEL.value
 
 
-async def test_user_flow_cannot_connect(hass: HomeAssistant, aioclient_mock) -> None:
-    aioclient_mock.get(SOURCE_URL, exc=aiohttp.ClientError())
-
+async def _submit_fuels(hass: HomeAssistant) -> dict:
+    """Open the flow and submit the first step with diesel only."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_USER}
     )
-    result = await hass.config_entries.flow.async_configure(
+    return await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {
             CONF_TRACKED_FUELS: [FuelType.DIESEL.value],
             CONF_PRIMARY_FUEL: FuelType.DIESEL.value,
         },
     )
+
+
+async def test_user_flow_cannot_connect(hass: HomeAssistant, aioclient_mock) -> None:
+    """Neither petrol.lu nor guichet.lu answers."""
+    aioclient_mock.get(SOURCE_URL, exc=aiohttp.ClientError())
+    aioclient_mock.get(GUICHET_URL, exc=aiohttp.ClientError())
+
+    result = await _submit_fuels(hass)
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_user_flow_guichet_while_petrol_lu_is_down(
+    hass: HomeAssistant, mock_petrol_lu, price_entries
+) -> None:
+    """A fresh install during a petrol.lu outage goes on with guichet.lu."""
+    mock_petrol_lu(price_entries, petrol_status=500)
+
+    result = await _submit_fuels(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "vehicle"
+
+
+async def test_user_flow_parse_error_on_both_sources(
+    hass: HomeAssistant, aioclient_mock
+) -> None:
+    """petrol.lu is down and guichet.lu can't be read: a parse error is shown."""
+    aioclient_mock.get(SOURCE_URL, status=500)
+    aioclient_mock.get(GUICHET_URL, text="<html><body>maintenance</body></html>")
+
+    result = await _submit_fuels(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "parse_error"}
 
 
 async def test_single_instance(hass: HomeAssistant, init_integration) -> None:

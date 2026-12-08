@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `hacs.json` now names Luxembourg as the country, so the Marketplace (HACS)
+  can filter by it.
+
+### Fixed
+
+- Setting up the integration while petrol.lu is down no longer fails with
+  "Could not reach the fuel price source". The setup checked only petrol.lu;
+  it now goes on when guichet.lu answers (#32).
+
 ## [v0.3.1-rc.2] - 2026-12-08
 
 ### Fixed
