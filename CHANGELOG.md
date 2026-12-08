@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [v0.3.1-rc.4] - 2026-12-08
+
+### Fixed
+
+- While guichet.lu stands in for petrol.lu, or the saved prices are used, the
+  debug log no longer says that the announcement feed disagrees with
+  petrol.lu. It now names guichet.lu or the saved prices.
+
 ## [v0.3.1-rc.3] - 2026-12-08
 
 ### Changed
