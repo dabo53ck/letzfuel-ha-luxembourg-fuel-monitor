@@ -79,6 +79,7 @@ from .helpers import option_value
 from .models import FuelPrices, FuelType, PricePoint, PriceSet
 from .notifications import Notifier
 from .providers import (
+    FuelProvider,
     ProviderConnectionError,
     ProviderParseError,
     build_price_set,
@@ -132,8 +133,9 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         self.provider_outdated_newest: date | None = None
         #: When the primary feed became unusable (None while it is healthy).
         self.primary_broken_since: datetime | None = None
-        #: The provider's own prices by (fuel, effective date): the official
-        #: values announcements are later checked (and corrected) against.
+        #: The official prices by (fuel, effective date): the provider's,
+        #: guichet.lu's while it stands in, and the saved ones. Announcements
+        #: are later checked (and corrected) against them.
         self._official: dict[tuple[FuelType, date], Decimal] = {}
         self._source_warned: set[str] = set()
         self._conflicts_warned: set[tuple[str, str, str, str]] = set()
@@ -222,10 +224,7 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         fetched, cached_at = await self._async_get_history()
         self._official = {(p.fuel, p.effective_date): p.price_incl_vat for p in fetched}
         history = await self._async_merge_announcements(fetched)
-        # Name the source the shown prices came from, also while guichet.lu
-        # stands in for the provider.
-        source = self.price_fallback if self.fallback_source else self.provider
-        price_set = build_price_set(history, self.tracked_fuels, source)
+        price_set = build_price_set(history, self.tracked_fuels, self.price_source)
         if cached_at is None:
             await self._async_save_cache(fetched, price_set.fetched_at)
         else:
@@ -234,6 +233,13 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         await self._async_detect_changes(price_set)
         await self.notifier.async_handle_update(price_set)
         return price_set
+
+    @property
+    def price_source(self) -> FuelProvider:
+        """The source named for the current prices (``source`` attribute and
+        events): guichet.lu while it stands in, else the provider, also while
+        the saved prices are used."""
+        return self.price_fallback if self.fallback_source else self.provider
 
     @property
     def using_cached_prices(self) -> bool:
@@ -487,13 +493,14 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         sensor, the ``price_tomorrow`` sensor, the refuel recommendation and the
         announced event -- would come too late.
 
-        Order of trust, highest first: the provider's own rows; a price already
-        announced for that day (the "leader", so a later, different value from a
-        feed can't flip it -- only the provider can, see the correction event);
-        the primary feed; the fallback feed, which is only asked while the
-        primary feed is unusable (unreachable, unreadable, or disagreeing with
-        the provider about today's price) or, from ANNOUNCE_FALLBACK_FROM, still
-        has nothing for tomorrow; then always after the primary has answered.
+        Order of trust, highest first: the official rows (the provider's,
+        guichet.lu's while it stands in, or the saved ones); a price already
+        announced for that day (the "leader", so a later, different value from
+        a feed can't flip it -- only an official row can, see the correction
+        event); the primary feed; the fallback feed, which is only asked while
+        the primary feed is unusable (unreachable, unreadable, or disagreeing
+        with today's prices) or, from ANNOUNCE_FALLBACK_FROM, still has nothing
+        for tomorrow; then always after the primary has answered.
         Implausible values are dropped.
         """
         if not option_value(self.config_entry, OPT_ANNOUNCEMENTS_ENABLED, True):
@@ -516,7 +523,9 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
             _LOGGER.debug(
                 "Announcement source %s disagrees with %s on today's price",
                 primary.key,
-                self.provider.name,
+                "the saved prices"
+                if self.using_cached_prices
+                else self.price_source.name,
             )
             result = None
 
@@ -674,8 +683,9 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
     async def _async_detect_changes(self, price_set: PriceSet) -> None:
         """Fire announced / changed / corrected events and persist a snapshot.
 
-        An announced price is remembered per fuel until the provider's official
-        price for that day is known. If the two differ, a *corrected* event
+        An announced price is remembered per fuel until the official price for
+        that day is known (from the provider or guichet.lu, also as a saved
+        row). If the two differ, a *corrected* event
         tells whoever acted on the announcement -- whether the official price
         arrives the same evening or only after midnight.
         """

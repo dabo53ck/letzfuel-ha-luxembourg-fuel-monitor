@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
@@ -435,6 +436,66 @@ async def test_guichet_prices_while_petrol_lu_is_down(
     _assert_source(hass, PetrolLuProvider)
     assert "failing_since" not in hass_storage[_cache_key(config_entry)]["data"]
     await _unload(hass, config_entry)
+
+
+def _disagreement(source: str) -> str:
+    return f"Announcement source live_sheet disagrees with {source} on today's price"
+
+
+async def test_feed_disagreement_names_guichet_while_it_stands_in(
+    hass: HomeAssistant, mock_petrol_lu, price_entries, init_integration, caplog
+) -> None:
+    """The feed is compared with guichet.lu's prices, so the log names it."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.letzfuel_ha")
+    coordinator = init_integration.runtime_data
+    today = dt_util.now().date()
+
+    # The feed still lists petrol.lu's 1.865; guichet.lu shows 1.772.
+    _source_down(
+        mock_petrol_lu,
+        price_entries,
+        coordinator,
+        guichet_status=200,
+        guichet_set=(today, GUICHET_TODAY),
+    )
+    caplog.clear()
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert coordinator.announcement_status["live_sheet"]["outcome"] == "inconsistent"
+    assert _disagreement(GuichetLuProvider.name) in caplog.text
+    assert _disagreement(PetrolLuProvider.name) not in caplog.text
+
+
+async def test_feed_disagreement_names_the_saved_prices(
+    hass: HomeAssistant, mock_petrol_lu, price_entries, init_integration, caplog
+) -> None:
+    """With both sources down the feed is compared with the saved prices."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.letzfuel_ha")
+    coordinator = init_integration.runtime_data
+    today = dt_util.now().date()
+    feed = sheet_json(
+        [
+            (
+                today,
+                {
+                    FuelType.DIESEL: "1.800",
+                    FuelType.SP95: "1.792",
+                    FuelType.SP98: "1.983",
+                },
+            )
+        ]
+    )
+
+    _source_down(mock_petrol_lu, price_entries, coordinator, sheet_payload=feed)
+    caplog.clear()
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert hass.states.get(LAST_UPDATE).attributes["data_from_cache"] is True
+    assert coordinator.announcement_status["live_sheet"]["outcome"] == "inconsistent"
+    assert _disagreement("the saved prices") in caplog.text
+    assert _disagreement(PetrolLuProvider.name) not in caplog.text
 
 
 async def test_guichet_prices_survive_a_restart(
