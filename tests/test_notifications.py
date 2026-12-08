@@ -907,6 +907,17 @@ async def _setup_with_tank(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     await hass.async_block_till_done()
 
 
+@pytest.fixture
+def reminder_clock(freezer) -> None:
+    """10:00:30, half a minute before the next once-a-minute reminder check.
+
+    With the real clock, that check can fire in the middle of a test (when a
+    minute starts) and send the reminder of a time that already passed.
+    """
+    freezer.move_to(dt_util.start_of_local_day().replace(hour=10, second=30))
+
+
+@pytest.mark.usefixtures("reminder_clock")
 async def test_wait_announces_the_reminder_and_the_run(
     hass: HomeAssistant, mock_petrol_lu
 ) -> None:
@@ -925,6 +936,7 @@ async def test_wait_announces_the_reminder_and_the_run(
     await _unload(hass, entry)
 
 
+@pytest.mark.usefixtures("reminder_clock")
 async def test_morning_reminder_after_a_drop(
     hass: HomeAssistant, mock_petrol_lu
 ) -> None:
@@ -965,6 +977,7 @@ async def test_morning_reminder_after_a_drop(
     await _unload(hass, entry)
 
 
+@pytest.mark.usefixtures("reminder_clock")
 @pytest.mark.parametrize(
     "rec",
     [{"reminder": False}, {"enabled": False}],
@@ -983,6 +996,7 @@ async def test_no_reminder_when_off(
     await _unload(hass, entry)
 
 
+@pytest.mark.usefixtures("reminder_clock")
 async def test_no_reminder_without_a_drop(
     hass: HomeAssistant, mock_petrol_lu, price_entries
 ) -> None:
