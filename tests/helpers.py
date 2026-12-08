@@ -73,16 +73,31 @@ _FR_MONTHS = (
 ).split()
 
 
-def build_guichet_html(day: date, prices: dict[FuelType, Decimal]) -> str:
+def _difference(price: Decimal, before: Decimal | None) -> str:
+    """The "Différence" cell: "/" if unchanged, else a signed value."""
+    if before is None:
+        return ""
+    if price == before:
+        return "/"
+    return f"{price - before:+}".replace(".", ",")
+
+
+def build_guichet_html(
+    day: date,
+    prices: dict[FuelType, Decimal],
+    previous: dict[FuelType, Decimal] | None = None,
+) -> str:
     """Render a guichet.lu-shaped page with one price set valid from ``day``.
 
     ``prices`` holds the price incl. VAT per fuel; the excl. VAT column is
-    worked out from it, as on the real page.
+    worked out from it, as on the real page. ``previous`` is the set before
+    it, for the "Différence" column; without it the column is left blank.
     """
     rows = "".join(
         f'<tr><th scope="row">{_GUICHET_LABELS[fuel]}</th>'
         f"<td>{str((price / Decimal('1.17')).quantize(Decimal('0.0001'))).replace('.', ',')}</td>"
-        f"<td>{str(price).replace('.', ',')}</td><td>/</td></tr>"
+        f"<td>{str(price).replace('.', ',')}</td>"
+        f"<td>{_difference(price, (previous or {}).get(fuel))}</td></tr>"
         for fuel, price in prices.items()
     )
     heating = (

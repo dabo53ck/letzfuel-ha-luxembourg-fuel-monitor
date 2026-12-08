@@ -38,6 +38,21 @@ async def async_import_history_statistics(
     if "recorder" not in hass.config.components:
         _LOGGER.debug("Recorder not enabled; skipping history import")
         return
+    if coordinator.source_failing_since is not None:
+        # The provider failed or was outdated at the last refresh, so its
+        # history may stop before the prices in force: filled up to today, its
+        # old prices would overwrite the statistics of the days since. (A
+        # failed refresh can't tell whether the provider is outdated.) The
+        # import runs again on the next start.
+        newest = coordinator.provider_outdated_newest
+        _LOGGER.warning(
+            "Price history not imported, %s %s",
+            coordinator.provider.name,
+            f"is outdated: its newest prices are from {newest.isoformat()}"
+            if newest is not None
+            else "can't be used at the moment",
+        )
+        return
     try:
         await _async_import(hass, coordinator, months)
     except ProviderError as err:

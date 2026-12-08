@@ -49,7 +49,7 @@ answers:
 | **Vehicle analytics** | full-tank / refill / cost-change sensors (when a tank size is set); fuel level from a live `number` slider or read from another entity |
 | **Actions** | `calculate_fill_cost`, `calculate_trip_cost` (with a response), `send_notification` |
 | **History** | On setup, past prices are imported into Home Assistant long-term statistics |
-| **Robustness** | While petrol.lu is down, takes the current prices from guichet.lu, or keeps the last known prices, also across a restart; diagnostics; repair issues when the source is down for 12 hours, stale or unparseable, the announcement feed is unusable, or notifications would arrive twice |
+| **Robustness** | While petrol.lu is down or shows old prices, takes the current prices from guichet.lu, or keeps the last known prices, also across a restart; diagnostics; repair issues when the source is down or behind for 12 hours, stale or unparseable, the announcement feed is unusable, or notifications would arrive twice |
 | **i18n** | English, French, German, Luxembourgish, Portuguese, Italian |
 
 ---
@@ -57,7 +57,8 @@ answers:
 ## Requirements
 
 - Home Assistant **2026.7** or newer
-- Internet access to petrol.lu (and to guichet.lu, asked while petrol.lu is down)
+- Internet access to petrol.lu and guichet.lu (asked while petrol.lu is down or
+  shows old prices, and to check that petrol.lu is up to date)
 
 Only one instance can be added.
 
@@ -151,8 +152,17 @@ While petrol.lu can't be reached or read, the current maximum prices come from
 the government portal, which publishes the same prices, usually around noon
 the day before they apply. It only shows the current set; the earlier prices
 are the ones petrol.lu showed before it went down. Like petrol.lu, guichet.lu
-has the final say over an announced price. Once petrol.lu answers, guichet.lu
-is no longer asked.
+has the final say over an announced price. When guichet.lu already shows
+tomorrow's prices, today's are worked out from its "Différence" column. If one
+of them differs from the last price known, it counts from today, as guichet.lu
+doesn't say when it began.
+
+To check that petrol.lu is up to date, guichet.lu is also asked at startup,
+just after midnight and when petrol.lu answers again after an outage, unless
+petrol.lu already has a price for that day. petrol.lu is behind if guichet.lu,
+or the prices the integration already knows, show a newer price. Its prices
+then stay for the days it has, and the newer ones come from guichet.lu until
+petrol.lu catches up.
 
 ---
 
@@ -287,9 +297,12 @@ guichet.lu (see [Data sources](#data-sources)) and `fallback_source` is
 `guichet.lu`. If guichet.lu fails as well, the integration keeps showing the
 last known prices, also after a restart: `last_fetch_success` is then `false`,
 `data_from_cache` is `true` and `fetched_at` says when those prices were
-fetched. Both try again on the usual schedule. After 12 hours without petrol.lu
-a repair issue appears; it goes away once petrol.lu answers again. A fresh
-install only waits if neither petrol.lu nor guichet.lu answers.
+fetched. Both try again on the usual schedule. The same happens while
+petrol.lu answers but shows old prices (see [Data sources](#data-sources)); the
+past prices are then not imported into the statistics at startup. After 12
+hours a repair issue appears; it goes away once petrol.lu answers again and is
+up to date. A fresh install only waits if neither petrol.lu nor guichet.lu
+answers.
 
 `potential_saving_full_tank` is the difference between today's and tomorrow's
 announced price, as an absolute value, times the tank size; empty without a
@@ -525,12 +538,18 @@ cards:
 
 ## Troubleshooting
 
-- **Repair issue "petrol.lu can't be reached":** petrol.lu has not answered
-  for 12 hours. The prices come from guichet.lu meanwhile (`fallback_source`
-  is `guichet.lu`); nothing to do. Check whether
+- **Repair issue "petrol.lu can't be reached":** petrol.lu doesn't answer and
+  has been down or behind for 12 hours. The prices come from guichet.lu
+  meanwhile (`fallback_source` is `guichet.lu`); nothing to do. Check whether
   [petrol.lu](https://www.petrol.lu/en/official-prices/) opens in a browser.
-- **Prices don't change and `last_fetch_success` is `false`:** neither
-  petrol.lu nor guichet.lu can be reached or read. The last known prices stay
+- **Repair issue "petrol.lu shows old prices":** petrol.lu answers, but misses
+  a price that is already in force, and has been down or behind for 12 hours.
+  The prices come from guichet.lu meanwhile; nothing to do. The past prices
+  are imported into the statistics again at the first start after petrol.lu
+  has caught up.
+- **Prices don't change and `last_fetch_success` is `false`:** petrol.lu
+  can't be reached or shows old prices, and guichet.lu can't be reached or
+  read either. The last known prices stay
   (`data_from_cache` is `true`) and the integration tries again on its own.
 - **Setup keeps retrying right after installing:** a fresh install has no
   saved prices yet and waits until petrol.lu or guichet.lu answers. Nothing to

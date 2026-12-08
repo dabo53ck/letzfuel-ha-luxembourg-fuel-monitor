@@ -284,7 +284,11 @@
     },
     "source_unavailable": {
       "title": "petrol.lu est injoignable",
-      "description": "petrol.lu ne répond plus depuis {since}. En attendant, les prix actuels proviennent de guichet.lu, le portail de l'État ; si celui-ci ne répond pas non plus, les derniers prix connus sont affichés. Si cela dure plusieurs jours, consultez les journaux de l'intégration."
+      "description": "petrol.lu ne répond pas. Depuis {since}, les prix actuels proviennent de guichet.lu, le portail de l'État ; si celui-ci ne répond pas non plus, les derniers prix connus sont affichés. Si cela dure plusieurs jours, consultez les journaux de l'intégration."
+    },
+    "source_outdated": {
+      "title": "petrol.lu affiche d'anciens prix",
+      "description": "petrol.lu répond, mais ses prix les plus récents datent du {newest} ; des prix plus récents ont été publiés depuis. Depuis {since}, les prix actuels proviennent de guichet.lu, le portail de l'État ; si celui-ci ne répond pas non plus, les derniers prix connus sont affichés. Si cela dure plusieurs jours, consultez les journaux de l'intégration."
     },
     "parse_error": {
       "title": "Impossible de lire la source des prix",

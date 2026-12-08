@@ -284,7 +284,11 @@
     },
     "source_unavailable": {
       "title": "petrol.lu ist nicht erreichbar",
-      "description": "petrol.lu antwortet seit {since} nicht. In der Zwischenzeit kommen die aktuellen Preise von guichet.lu, dem Portal des Staates; fällt auch das aus, werden die zuletzt bekannten Preise angezeigt. Dauert das mehrere Tage, prüfen Sie die Integrationsprotokolle."
+      "description": "petrol.lu antwortet nicht. Seit {since} kommen die aktuellen Preise von guichet.lu, dem Portal des Staates; fällt auch das aus, werden die zuletzt bekannten Preise angezeigt. Dauert das mehrere Tage, prüfen Sie die Integrationsprotokolle."
+    },
+    "source_outdated": {
+      "title": "petrol.lu zeigt alte Preise",
+      "description": "petrol.lu antwortet, aber die neuesten Preise dort sind vom {newest}; seitdem wurden neuere veröffentlicht. Seit {since} kommen die aktuellen Preise von guichet.lu, dem Portal des Staates; fällt auch das aus, werden die zuletzt bekannten Preise angezeigt. Dauert das mehrere Tage, prüfen Sie die Integrationsprotokolle."
     },
     "parse_error": {
       "title": "Preisquelle kann nicht gelesen werden",

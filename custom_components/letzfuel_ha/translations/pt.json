@@ -284,7 +284,11 @@
     },
     "source_unavailable": {
       "title": "O petrol.lu não está acessível",
-      "description": "O petrol.lu não responde desde {since}. Entretanto, os preços atuais vêm do guichet.lu, o portal do Estado; se este também falhar, são mostrados os últimos preços conhecidos. Se isto durar vários dias, verifique os registos da integração."
+      "description": "O petrol.lu não responde. Desde {since}, os preços atuais vêm do guichet.lu, o portal do Estado; se este também falhar, são mostrados os últimos preços conhecidos. Se isto durar vários dias, verifique os registos da integração."
+    },
+    "source_outdated": {
+      "title": "O petrol.lu mostra preços antigos",
+      "description": "O petrol.lu responde, mas os seus preços mais recentes são de {newest}; desde então foram publicados preços mais recentes. Desde {since}, os preços atuais vêm do guichet.lu, o portal do Estado; se este também falhar, são mostrados os últimos preços conhecidos. Se isto durar vários dias, verifique os registos da integração."
     },
     "parse_error": {
       "title": "Não é possível ler a fonte dos preços de combustível",

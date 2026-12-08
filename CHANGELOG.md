@@ -16,6 +16,20 @@ All notable changes to this project are documented here. The format follows
 - Setting up the integration while petrol.lu is down no longer fails with
   "Could not reach the fuel price source". The setup checked only petrol.lu;
   it now goes on when guichet.lu answers (#32).
+- **Old prices from petrol.lu no longer replace newer ones.** When petrol.lu
+  came back after its outage, it still showed the prices of 2026-12-02. They
+  replaced the newer prices from guichet.lu, set off "price changed" events
+  and, at the next start, went into the statistics. Now petrol.lu is compared
+  with the prices the integration already knows and, while it has no price for
+  today, once a day with guichet.lu. While it is behind, the newer prices
+  stay, the statistics are not imported, and after 12 hours the repair issue
+  "petrol.lu shows old prices" says so.
+- While petrol.lu is down and guichet.lu already shows tomorrow's prices,
+  today's prices now come from its "Différence" column. Before, a change that
+  the saved prices missed only showed up the next day.
+- When petrol.lu works again on the eve of a change, tomorrow's price from
+  guichet.lu stays until petrol.lu lists it. Before, it went away for a few
+  hours and the change was announced a second time.
 
 ## [v0.3.1-rc.2] - 2026-12-08
 

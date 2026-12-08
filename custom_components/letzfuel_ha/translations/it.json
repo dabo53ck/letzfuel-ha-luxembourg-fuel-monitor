@@ -284,7 +284,11 @@
     },
     "source_unavailable": {
       "title": "petrol.lu non è raggiungibile",
-      "description": "petrol.lu non risponde dal {since}. Nel frattempo i prezzi attuali provengono da guichet.lu, il portale dello Stato; se anche questo non risponde, vengono mostrati gli ultimi prezzi noti. Se dura diversi giorni, controlla i log dell'integrazione."
+      "description": "petrol.lu non risponde. Dal {since} i prezzi attuali provengono da guichet.lu, il portale dello Stato; se anche questo non risponde, vengono mostrati gli ultimi prezzi noti. Se dura diversi giorni, controlla i log dell'integrazione."
+    },
+    "source_outdated": {
+      "title": "petrol.lu mostra prezzi vecchi",
+      "description": "petrol.lu risponde, ma i suoi prezzi più recenti sono del {newest}; da allora ne sono stati pubblicati di più recenti. Dal {since} i prezzi attuali provengono da guichet.lu, il portale dello Stato; se anche questo non risponde, vengono mostrati gli ultimi prezzi noti. Se dura diversi giorni, controlla i log dell'integrazione."
     },
     "parse_error": {
       "title": "Impossibile leggere la fonte dei prezzi del carburante",

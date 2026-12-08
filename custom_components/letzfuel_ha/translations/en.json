@@ -284,7 +284,11 @@
     },
     "source_unavailable": {
       "title": "petrol.lu can't be reached",
-      "description": "petrol.lu has not answered since {since}. Meanwhile the current prices come from guichet.lu, the government portal; if that fails too, the last known prices are shown. If this lasts for days, check the integration logs."
+      "description": "petrol.lu doesn't answer. Since {since} the current prices come from guichet.lu, the government portal; if that fails too, the last known prices are shown. If this lasts for days, check the integration logs."
+    },
+    "source_outdated": {
+      "title": "petrol.lu shows old prices",
+      "description": "petrol.lu answers, but its newest prices are from {newest}, and newer ones have been published since. Since {since} the current prices come from guichet.lu, the government portal; if that fails too, the last known prices are shown. If this lasts for days, check the integration logs."
     },
     "parse_error": {
       "title": "Cannot read the fuel price source",

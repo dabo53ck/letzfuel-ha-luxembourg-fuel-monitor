@@ -155,8 +155,10 @@ def mock_petrol_lu(
             ),
         )
 
-        # guichet.lu, only asked while petrol.lu fails: by default it shows the
-        # newest row of ``entries``. ``guichet_set`` is ``(day, {fuel: incl})``.
+        # guichet.lu, asked while petrol.lu fails and to check that petrol.lu
+        # is up to date: by default it shows the newest row of ``entries``.
+        # ``guichet_set`` is ``(day, {fuel: incl})``, optionally followed by
+        # the set before it (``{fuel: incl}``, for the "Différence" column).
         if guichet_set is None:
             day, prices = max(entries, key=lambda e: e[0])
             guichet_set = (day, {fuel: incl for fuel, (incl, _) in prices.items()})

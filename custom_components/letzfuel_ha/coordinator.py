@@ -55,6 +55,7 @@ from .const import (
     EVENT_PRICE_CHANGED,
     ISSUE_ANNOUNCEMENTS_UNAVAILABLE,
     ISSUE_PARSE_ERROR,
+    ISSUE_SOURCE_OUTDATED,
     ISSUE_SOURCE_UNAVAILABLE,
     ISSUE_STALE_DATA,
     LATE_EVENING_POLL_MINUTES,
@@ -92,7 +93,7 @@ from .providers.announcements import (
     split_plausible,
 )
 from .providers.backup_feed import BackupFeedAnnouncements
-from .providers.guichet_lu import GuichetLuProvider
+from .providers.guichet_lu import GuichetLuProvider, GuichetSet
 from .providers.live_sheet import LiveSheetAnnouncements
 
 _LOGGER = logging.getLogger(__name__)
@@ -116,12 +117,19 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         self._primary_source: AnnouncementSource = LiveSheetAnnouncements(session)
         #: Only asked while the primary feed is unusable (error / inconsistent).
         self._fallback_source: AnnouncementSource = BackupFeedAnnouncements(session)
-        #: Official prices from another page, only asked while the provider fails.
+        #: Official prices from another page, asked while the provider fails
+        #: or is outdated, and once a day to check that it is up to date.
         self.price_fallback = GuichetLuProvider(session)
         #: Name of the page the current prices came from while the provider
-        #: fails (None while it answers, or when the saved rows are used).
+        #: fails or is outdated (None while it is fine, or when the saved rows
+        #: are used).
         self.fallback_source: str | None = None
         self._price_fallback_warned = False
+        #: Compare the provider with guichet.lu on the next refresh (set at
+        #: start, after midnight and during an outage).
+        self._check_due = True
+        #: The provider's newest day while it misses newer prices, else None.
+        self.provider_outdated_newest: date | None = None
         #: When the primary feed became unusable (None while it is healthy).
         self.primary_broken_since: datetime | None = None
         #: The provider's own prices by (fuel, effective date): the official
@@ -149,10 +157,15 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         )
         self._cache: tuple[datetime, list[PricePoint]] | None = None
         self._cache_saved: dict[str, Any] | None = None
-        #: When the provider started failing (None while it answers). Saved,
-        #: so a restart during an outage doesn't start the count again.
+        #: True while ``_cache`` holds only the last prices seen (see
+        #: ``_cache_from_last_seen``): they may include announced prices, so
+        #: they don't count as newer than the provider's.
+        self._cache_from_seen = False
+        #: When the provider started failing or being outdated (None while it
+        #: is fine). Saved, so a restart doesn't start the count again.
         self.source_failing_since: datetime | None = None
-        self._source_failure_logged = False
+        #: The repair issue the current problem was last logged for.
+        self._source_problem_logged: str | None = None
         self._evening_unsub: CALLBACK_TYPE | None = None
         self._retry_unsubs: list[CALLBACK_TYPE] = []
         self._late_poll_unsub: CALLBACK_TYPE | None = None
@@ -177,9 +190,10 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         """Load persisted change-detection state before the first refresh."""
         self._last_seen = await self._store.async_load() or {}
         self._cache_saved = await self._prices_store.async_load()
-        self._cache = _cache_from_store(self._cache_saved) or _cache_from_last_seen(
-            self._last_seen
-        )
+        self._cache = _cache_from_store(self._cache_saved)
+        if self._cache is None:
+            self._cache = _cache_from_last_seen(self._last_seen)
+            self._cache_from_seen = self._cache is not None
         failing_since = (self._cache_saved or {}).get("failing_since")
         if isinstance(failing_since, str):
             self.source_failing_since = dt_util.parse_datetime(failing_since)
@@ -223,87 +237,199 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
 
     @property
     def using_cached_prices(self) -> bool:
-        """True while the provider and guichet.lu fail and saved prices are used."""
+        """True while the saved prices are used (the provider fails or is
+        outdated, and guichet.lu fails as well)."""
         return self.source_failing_since is not None and self.fallback_source is None
 
     async def _async_get_history(self) -> tuple[list[PricePoint], datetime | None]:
-        """The provider's rows; while it fails, guichet.lu's or the saved ones.
+        """The provider's rows; else guichet.lu's or the saved ones.
 
         While the provider fails, guichet.lu's current set is added to the
-        saved rows and handled like a fresh fetch (and saved in turn). If
-        guichet.lu fails too, the saved rows are used. The second value is
-        when the returned rows were fetched if they come from the cache, None
-        for a fresh fetch. With neither source nor saved rows, setup retries.
+        saved rows and handled like a fresh fetch (and saved in turn). The
+        same happens while the provider answers but misses newer prices
+        (outdated), on top of its own rows. If guichet.lu fails too, the saved
+        rows are used. While the provider is fine, a saved row for tomorrow
+        that it doesn't list yet stays (see _with_saved_tomorrow). The
+        second value is when the returned rows were fetched if they come from
+        the cache, None for a fresh fetch. With neither source nor saved rows,
+        setup retries.
         """
         try:
             history = await self.provider.async_get_history()
         except (ProviderParseError, ProviderConnectionError) as err:
             if isinstance(err, ProviderParseError):
                 self._async_raise_issue(ISSUE_PARSE_ERROR, {"error": str(err)})
-            fallback = await self._async_fallback_prices()
-            if fallback is None and self._cache is None:
-                raise UpdateFailed(f"{self.provider.name}: {err}") from err
-            if self.source_failing_since is None:
-                self.source_failing_since = dt_util.utcnow()
-                await self._async_save_failing_since()
-            self.fallback_source = (
-                self.price_fallback.name if fallback is not None else None
-            )
-            self._async_source_failed(err)
-            if fallback is not None:
-                saved = self._cache[1] if self._cache else []
-                return _with_fallback(saved, fallback), None
-            assert self._cache is not None
-            cached_at, points = self._cache
-            return list(points), cached_at
+            return await self._async_use_fallback(err)
 
         self._async_clear_issue(ISSUE_PARSE_ERROR)
+        found = await self._async_find_newer_prices(history)
+        if found is not None:
+            return await self._async_use_newer_prices(history, *found)
+
         self.fallback_source = None
+        self.provider_outdated_newest = None
         if self.source_failing_since is not None:
-            _LOGGER.info("%s answers again", self.provider.name)
+            _LOGGER.info("%s answers with current prices again", self.provider.name)
             self.source_failing_since = None
-            self._source_failure_logged = False
+            self._source_problem_logged = None
             self._price_fallback_warned = False
             await self._async_save_failing_since()
         self._async_clear_issue(ISSUE_SOURCE_UNAVAILABLE)
-        return history, None
+        self._async_clear_issue(ISSUE_SOURCE_OUTDATED)
+        return self._with_saved_tomorrow(history), None
 
-    async def _async_fallback_prices(self) -> list[PricePoint] | None:
-        """guichet.lu's current price set, or None if it can't be read."""
+    def _with_saved_tomorrow(self, history: list[PricePoint]) -> list[PricePoint]:
+        """The provider's rows plus the saved rows for tomorrow.
+
+        guichet.lu shows tomorrow's prices from about noon, the provider
+        usually only late in the evening. Saved from an outage (or while the
+        provider was outdated), they stay until the provider lists that day,
+        so tomorrow's price doesn't go away and isn't announced a second time.
+        The provider's own rows win on the same day. Prices are published the
+        day before, so a saved row further ahead has a wrong date and goes.
+        """
+        if self._cache is None or self._cache_from_seen:
+            return history
+        tomorrow = dt_util.now().date() + timedelta(days=1)
+        ahead = [p for p in self._cache[1] if p.effective_date == tomorrow]
+        return _with_fallback(ahead, history) if ahead else history
+
+    async def _async_use_fallback(
+        self, err: Exception
+    ) -> tuple[list[PricePoint], datetime | None]:
+        """While the provider fails: guichet.lu's set, or the saved rows."""
+        # Once the provider answers again, check that it is up to date.
+        self._check_due = True
+        self.provider_outdated_newest = None
+        found = await self._async_guichet_set()
+        if found is None and self._cache is None:
+            raise UpdateFailed(f"{self.provider.name}: {err}") from err
+        await self._async_start_outage()
+        self.fallback_source = self.price_fallback.name if found is not None else None
+        self._async_source_problem(ISSUE_SOURCE_UNAVAILABLE, str(err), {})
+        saved = self._cache[1] if self._cache else []
+        if found is not None:
+            today = dt_util.now().date()
+            return _with_fallback(saved, _fallback_rows(saved, found, today)), None
+        assert self._cache is not None
+        return list(saved), self._cache[0]
+
+    async def _async_find_newer_prices(
+        self, history: list[PricePoint]
+    ) -> tuple[date, GuichetSet | None] | None:
+        """Whether the provider misses prices in force today; None if not.
+
+        Two signs: the saved rows (guichet.lu's from an outage, or the
+        provider's own from before) hold a newer price than the provider; or,
+        once a day while the provider has no row for today, guichet.lu does.
+        The same price on a later day is no sign: a new set can change other
+        products only. Returns the provider's newest day and guichet.lu's set
+        if it was fetched.
+        """
+        today = dt_util.now().date()
+        newest = max((p.effective_date for p in history), default=today)
+        check, self._check_due = self._check_due, False
+        if (
+            self._cache is not None
+            and not self._cache_from_seen
+            and _missed_changes(history, self._cache[1], today)
+        ):
+            return newest, None
+        if not check or newest >= today:
+            return None
+        found = await self._async_guichet_set(checking=True)
+        if found is None or not _guichet_is_newer(history, found, today):
+            return None
+        return newest, found
+
+    async def _async_use_newer_prices(
+        self, history: list[PricePoint], newest: date, found: GuichetSet | None
+    ) -> tuple[list[PricePoint], datetime | None]:
+        """While the provider is outdated: add the newer prices to its rows.
+
+        Its own rows stay (they still give the prices before); the saved rows
+        add the newer days, and guichet.lu's set, fetched here if needed, wins
+        on its day. If guichet.lu fails, the result counts as saved prices.
+        """
+        self.provider_outdated_newest = newest
+        if found is None:
+            found = await self._async_guichet_set()
+        await self._async_start_outage()
+        self.fallback_source = self.price_fallback.name if found is not None else None
+        self._async_source_problem(
+            ISSUE_SOURCE_OUTDATED,
+            f"its newest prices are from {newest.isoformat()}",
+            {"newest": newest.isoformat()},
+        )
+        known = _with_fallback(self._cache[1] if self._cache else [], history)
+        if found is not None:
+            today = dt_util.now().date()
+            return _with_fallback(known, _fallback_rows(known, found, today)), None
+        # Without guichet.lu the newer prices come from the saved rows, so
+        # there are some.
+        assert self._cache is not None
+        return known, self._cache[0]
+
+    async def _async_start_outage(self) -> None:
+        """Note when the provider stopped being usable (once per outage)."""
+        if self.source_failing_since is None:
+            self.source_failing_since = dt_util.utcnow()
+            await self._async_save_failing_since()
+
+    async def _async_guichet_set(self, *, checking: bool = False) -> GuichetSet | None:
+        """guichet.lu's current set, or None if it can't be read.
+
+        ``checking``: only asked to check the provider, which is fine
+        meanwhile, so a failure is no news worth a warning.
+        """
         try:
-            return await self.price_fallback.async_get_history()
+            return await self.price_fallback.async_get_set()
         except (ProviderParseError, ProviderConnectionError) as err:
-            if not self._price_fallback_warned:
-                self._price_fallback_warned = True
-                _LOGGER.warning(
-                    "%s: %s; no current prices from there either",
-                    self.price_fallback.name,
+            # guichet.lu's errors name the site themselves.
+            if checking:
+                _LOGGER.debug(
+                    "%s; can't check whether %s is up to date",
                     err,
+                    self.provider.name,
                 )
+            elif not self._price_fallback_warned:
+                self._price_fallback_warned = True
+                _LOGGER.warning("%s; no current prices from there either", err)
             return None
 
     @callback
-    def _async_source_failed(self, err: Exception) -> None:
-        """Log the failure once; raise a repair issue once it has lasted long."""
+    def _async_source_problem(
+        self, issue_id: str, reason: str, placeholders: dict[str, str]
+    ) -> None:
+        """Log the problem once; raise its repair issue once it has lasted long.
+
+        ``issue_id`` is ISSUE_SOURCE_UNAVAILABLE or ISSUE_SOURCE_OUTDATED;
+        the other one is cleared, as it no longer says what is wrong.
+        """
         assert self.source_failing_since is not None
-        now = dt_util.utcnow()
-        if not self._source_failure_logged:
-            self._source_failure_logged = True
+        if self._source_problem_logged != issue_id:
+            self._source_problem_logged = issue_id
             _LOGGER.warning(
-                "%s: %s; using %s",
+                "%s%s: %s; using %s",
                 self.provider.name,
-                err,
+                " is outdated" if issue_id == ISSUE_SOURCE_OUTDATED else "",
+                reason,
                 f"the prices from {self.fallback_source}"
                 if self.fallback_source
                 else "the prices fetched at "
                 + (self._cache[0].isoformat() if self._cache else "an unknown time"),
             )
-        if now - self.source_failing_since >= timedelta(
+        self._async_clear_issue(
+            ISSUE_SOURCE_UNAVAILABLE
+            if issue_id == ISSUE_SOURCE_OUTDATED
+            else ISSUE_SOURCE_OUTDATED
+        )
+        if dt_util.utcnow() - self.source_failing_since >= timedelta(
             hours=SOURCE_UNAVAILABLE_ISSUE_HOURS
         ):
             since = dt_util.as_local(self.source_failing_since)
             self._async_raise_issue(
-                ISSUE_SOURCE_UNAVAILABLE, {"since": since.strftime("%Y-%m-%d %H:%M")}
+                issue_id, {"since": since.strftime("%Y-%m-%d %H:%M"), **placeholders}
             )
 
     async def _async_save_failing_since(self) -> None:
@@ -329,6 +455,7 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
             key=lambda p: (p.effective_date, p.fuel.value),
         )
         self._cache = (fetched_at, points)
+        self._cache_from_seen = False
         rows = [
             [
                 p.effective_date.isoformat(),
@@ -345,7 +472,8 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
             return
         self._cache_saved = {"fetched_at": fetched_at.isoformat(), "points": rows}
         if self.source_failing_since is not None:
-            # Rows from guichet.lu during an outage: keep its start.
+            # Rows from guichet.lu while the provider fails or is outdated:
+            # keep the start.
             self._cache_saved["failing_since"] = self.source_failing_since.isoformat()
         await self._prices_store.async_save(self._cache_saved)
 
@@ -816,6 +944,8 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
             self._midnight_unsub = None
 
     async def _async_midnight_trigger(self, now: datetime) -> None:
+        # A new day: check once that the provider has today's prices.
+        self._check_due = True
         await self.async_refresh()
 
     # -- external fuel-level entity --------------------------------------------
@@ -1097,10 +1227,72 @@ def _cache_from_last_seen(
 def _with_fallback(
     saved: list[PricePoint], fallback: list[PricePoint]
 ) -> list[PricePoint]:
-    """The saved rows with the fallback's set added (it wins on the same day)."""
+    """``saved`` with the ``fallback`` rows added (they win on the same day)."""
     replaced = {(p.fuel, p.effective_date) for p in fallback}
     kept = [p for p in saved if (p.fuel, p.effective_date) not in replaced]
     return sorted([*kept, *fallback], key=lambda p: (p.effective_date, p.fuel.value))
+
+
+def _missed_changes(
+    rows: list[PricePoint], known: list[PricePoint], today: date
+) -> bool:
+    """True if ``known`` has a price in force today that ``rows`` miss.
+
+    That is a fuel whose price in ``known`` is from a later day than in
+    ``rows`` and differs from it.
+    """
+    ours = current_points(rows, today)
+    for fuel, point in current_points(known, today).items():
+        mine = ours.get(fuel)
+        if (
+            mine is not None
+            and point.effective_date > mine.effective_date
+            and point.price_incl_vat != mine.price_incl_vat
+        ):
+            return True
+    return False
+
+
+def _guichet_is_newer(rows: list[PricePoint], found: GuichetSet, today: date) -> bool:
+    """True if guichet.lu's set shows that ``rows`` miss a price in force today.
+
+    A set for tomorrow says nothing about today by itself; the set before it
+    (from the "Différence" column) is in force today.
+    """
+    if found.day <= today:
+        return _missed_changes(rows, found.points, today)
+    ours = current_points(rows, today)
+    return any(
+        fuel in ours and ours[fuel].price_incl_vat != price
+        for fuel, price in found.previous.items()
+    )
+
+
+def _fallback_rows(
+    known: list[PricePoint], found: GuichetSet, today: date
+) -> list[PricePoint]:
+    """guichet.lu's set, plus today's prices where only its differences tell.
+
+    While the page shows tomorrow's set, the set before it is in force today.
+    Its day isn't on the page, so a price that differs from the one known is
+    added as today's.
+    """
+    rows = list(found.points)
+    if found.day <= today:
+        return rows
+    current = current_points(known, today)
+    for fuel, price in found.previous.items():
+        point = current.get(fuel)
+        if point is None or point.price_incl_vat != price:
+            rows.append(
+                PricePoint(
+                    effective_date=today,
+                    fuel=fuel,
+                    price_incl_vat=price,
+                    price_excl_vat=(price / VAT_DIVISOR).quantize(Decimal("0.0001")),
+                )
+            )
+    return rows
 
 
 def _cache_from_store(
