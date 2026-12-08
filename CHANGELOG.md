@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [v0.3.1-rc.3] - 2026-12-08
+
 ### Changed
 
 - `hacs.json` now names Luxembourg as the country, so the Marketplace (HACS)
