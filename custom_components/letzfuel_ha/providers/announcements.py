@@ -1,12 +1,13 @@
 """Shared plumbing for the next-day announcement sources.
 
-The provider (petrol.lu) is the source of truth for current prices and history,
-but it usually lists the next day's row only late in the evening. An
+The official rows (petrol.lu's, guichet.lu's while it stands in, or the saved
+ones while both fail) are the source of truth for current prices and history,
+but petrol.lu usually lists the next day's row only late in the evening. An
 announcement feed supplies the announced (future-dated) price earlier, with a
 fallback feed for when it is unusable. Both are optional and fail soft; this
-module holds what they share: the result type, a consistency check against the
-provider, a plausibility filter, and the rule for merging them into the
-provider history (the provider always wins).
+module holds what they share: the result type, a consistency check against
+today's prices, a plausibility filter, and the rule for merging them into the
+official history (the official rows always win).
 """
 
 from __future__ import annotations
@@ -72,13 +73,14 @@ def matches_provider(
     rows: dict[date, dict[FuelType, Decimal]],
     current: dict[FuelType, PricePoint],
 ) -> bool:
-    """True if the source agrees with the provider on the price in effect now.
+    """True if the source agrees with the price in effect now.
 
-    Compares the source's row for the provider's current effective date (or
-    the newest row before it) with the provider's current prices. A source
+    ``current`` holds today's prices: the provider's, guichet.lu's while it
+    stands in, or the saved ones while both fail. Compares the source's row for
+    their effective date (or the newest row before it) with them. A source
     that is stale or mis-edited fails this and is not trusted for tomorrow.
-    Keyed on the provider's date, not the calendar day, so the check still
-    holds after midnight before the provider has published the new day.
+    Keyed on the date of today's prices, not the calendar day, so the check
+    still holds after midnight before the new day is published.
     """
     if not current:
         return False
@@ -123,9 +125,10 @@ def merge_announced(
 ) -> tuple[list[PricePoint], list[Conflict]]:
     """Add announced points to ``history``; earlier entries take precedence.
 
-    ``history`` (the provider) wins over every batch, and batches win in the
-    order given. A lower-priority point for a fuel/day that is already known is
-    dropped; if its price differs, that is reported as a :class:`Conflict`.
+    ``history`` (the official rows) wins over every batch, and batches win in
+    the order given. A lower-priority point for a fuel/day that is already
+    known is dropped; if its price differs, that is reported as a
+    :class:`Conflict`.
     """
     known: dict[tuple[FuelType, date], Decimal] = {
         (p.fuel, p.effective_date): p.price_incl_vat for p in history

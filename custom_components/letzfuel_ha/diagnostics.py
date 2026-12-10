@@ -80,6 +80,12 @@ async def async_get_config_entry_diagnostics(
                 if coordinator.source_failing_since
                 else None
             ),
+            "fallback_source": coordinator.fallback_source,
+            "provider_outdated_newest": (
+                coordinator.provider_outdated_newest.isoformat()
+                if coordinator.provider_outdated_newest
+                else None
+            ),
         },
         "announcement_sources": dict(coordinator.announcement_status),
         # A recipient's title is usually a person's name.

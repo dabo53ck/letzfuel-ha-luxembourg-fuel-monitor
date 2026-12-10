@@ -6,9 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [v0.3.1] - 2026-12-10
+
 ### Changed
 
+- The repair issue for a long petrol.lu outage is now called "petrol.lu can't
+  be reached" and says where the prices come from in the meantime. The last
+  price update sensor has a new attribute, `fallback_source`, which shows
+  `guichet.lu` while the fallback is in use.
+- `hacs.json` now names Luxembourg as the country, so the Marketplace (HACS)
+  can filter by it.
 - Tests and CI: the code is now type-checked with mypy in strict mode.
+
+### Fixed
+
+- **Prices update again while petrol.lu is down** (#32).
+  Until petrol.lu answers again, the current maximum prices come from
+  guichet.lu, the government portal. Before, a price announced for the next day
+  was dropped at midnight, and the current price stayed on petrol.lu's last
+  value. While guichet.lu stands in, the `source`, `source_url` and
+  `attribution` attributes and the `provider` field of the price events name
+  it. When its page already shows tomorrow's prices, today's come from its
+  "Différence" column. A fresh install made during an outage starts with
+  guichet.lu's prices instead of waiting.
+- Setting up the integration while petrol.lu is down no longer fails with
+  "Could not reach the fuel price source". The setup checked only petrol.lu;
+  it now goes on when guichet.lu answers (#32).
+- **Old prices from petrol.lu no longer count as current.** After its outage,
+  petrol.lu showed the prices of 2026-12-02 for almost a day. The integration
+  took them as current, and at the next start they went into the statistics.
+  Now petrol.lu is compared with the prices the integration already knows
+  and, while it has no price for today, once a day with guichet.lu. While it
+  is behind, the newer prices stay, the statistics are not imported, and after
+  12 hours the repair issue "petrol.lu shows old prices" says so.
+- When petrol.lu works again on the eve of a change, tomorrow's price from
+  guichet.lu stays until petrol.lu lists it, so the change isn't announced a
+  second time.
+- While guichet.lu or the saved prices are in use, the debug log no longer
+  says that the announcement feed disagrees with petrol.lu. It names the
+  source it compared with.
 
 ## [v0.3.0] - 2026-12-04
 

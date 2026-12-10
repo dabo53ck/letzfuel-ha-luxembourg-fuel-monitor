@@ -1,5 +1,6 @@
 {
   "name": "LëtzFuel HA - Luxembourg Fuel Monitor",
   "homeassistant": "2026.7.0",
-  "render_readme": true
+  "render_readme": true,
+  "country": "LU"
 }

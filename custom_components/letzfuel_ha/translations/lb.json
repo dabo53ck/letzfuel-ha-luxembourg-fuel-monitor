@@ -283,8 +283,12 @@
       "description": "De läschte verëffentlechte Präis ass {age_days} Deeg al. D'Source verëffentlecht vläicht näischt méi oder huet sech geännert. Iwwerpréift d'Präissäit an d'Logbicher vun der Integratioun."
     },
     "source_unavailable": {
-      "title": "D'Pëtrolspräisser kënnen net aktualiséiert ginn",
-      "description": "D'Quell vun de Präisser äntwert zënter {since} net. Bis dohinner ginn déi lescht bekannte Präisser gewisen; si ginn erëm aktualiséiert, soubal d'Quell erëm erreechbar ass. Wann dat e puer Deeg dauert, iwwerpréift d'Logbicher vun der Integratioun."
+      "title": "petrol.lu ass net erreechbar",
+      "description": "petrol.lu äntwert net. Zënter {since} kommen déi aktuell Präisser vu guichet.lu, dem Portal vum Staat; wann dat och net geet, ginn déi lescht bekannte Präisser gewisen. Wann dat e puer Deeg dauert, iwwerpréift d'Logbicher vun der Integratioun."
+    },
+    "source_outdated": {
+      "title": "petrol.lu weist al Präisser",
+      "description": "petrol.lu äntwert, mä déi neist Präisser do si vum {newest}; zënterhier goufe méi nei verëffentlecht. Zënter {since} kommen déi aktuell Präisser vu guichet.lu, dem Portal vum Staat; wann dat och net geet, ginn déi lescht bekannte Präisser gewisen. Wann dat e puer Deeg dauert, iwwerpréift d'Logbicher vun der Integratioun."
     },
     "parse_error": {
       "title": "D'Source fir d'Pëtrolspräisser kann net gelies ginn",

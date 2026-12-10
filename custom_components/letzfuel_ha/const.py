@@ -17,7 +17,7 @@ DEFAULT_PROVIDER: Final = "petrol_lu"
 #: Single source of truth for the version number every price request puts in its
 #: User-Agent string (manifest.json's "version" is HA's own source of truth
 #: for the integration as a whole; keep this in sync by hand at release time).
-USER_AGENT_VERSION: Final = "0.2.4"
+USER_AGENT_VERSION: Final = "0.3.1"
 #: Sent with every request to the price sources.
 USER_AGENT: Final = (
     f"HomeAssistant-LetzFuelHA/{USER_AGENT_VERSION} "
@@ -98,8 +98,8 @@ MAX_TREND_WINDOW_DAYS: Final = 90
 RECENT_HISTORY_DAYS: Final = 120
 #: A newest price older than this many days raises a repair issue.
 STALE_AFTER_DAYS: Final = 14
-#: Raise a repair issue once the price source has failed for this many hours
-#: (the last known prices are used meanwhile).
+#: Raise a repair issue once the price source has failed (or been outdated)
+#: for this many hours (other prices are used meanwhile).
 SOURCE_UNAVAILABLE_ISSUE_HOURS: Final = 12
 
 # --- Announcement plausibility ---------------------------------------------
@@ -156,6 +156,9 @@ ISSUE_STALE_DATA: Final = "stale_data"
 ISSUE_PARSE_ERROR: Final = "parse_error"
 ISSUE_ANNOUNCEMENTS_UNAVAILABLE: Final = "announcements_unavailable"
 ISSUE_SOURCE_UNAVAILABLE: Final = "source_unavailable"
+#: The provider answers, but misses prices that are in force (newer prices are
+#: known from guichet.lu or from before).
+ISSUE_SOURCE_OUTDATED: Final = "source_outdated"
 #: A recipient exists while an automation from one of the
 #: notifications blueprints is still on, so every notification comes twice.
 ISSUE_DUPLICATE_NOTIFICATIONS: Final = "duplicate_notifications"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
@@ -41,6 +42,7 @@ from custom_components.letzfuel_ha.models import (
     PriceSet,
 )
 from custom_components.letzfuel_ha.providers.base import ProviderParseError
+from custom_components.letzfuel_ha.providers.petrol_lu import PetrolLuProvider
 
 from .ha_testing import MockConfigEntry
 from .helpers import lu_midnight, sheet_json
@@ -395,14 +397,16 @@ async def test_parse_error_issue_raised_and_cleared(
     ):
         await coordinator.async_refresh()
 
-    # The last known prices carry on (see test_price_cache.py).
-    assert coordinator.using_cached_prices
+    # guichet.lu stands in meanwhile (see test_price_cache.py).
+    assert coordinator.source_failing_since is not None
+    assert coordinator.fallback_source == "guichet.lu"
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PARSE_ERROR)
     assert issue is not None
     assert issue.translation_placeholders == {"error": "boom"}
 
     await coordinator.async_refresh()
-    assert not coordinator.using_cached_prices
+    assert coordinator.source_failing_since is None
+    assert coordinator.fallback_source is None
     assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PARSE_ERROR) is None
 
 
@@ -519,9 +523,10 @@ async def test_fallback_asked_from_18_15_while_primary_has_nothing(
 
 
 async def test_primary_disagreeing_with_provider_falls_back(
-    hass: HomeAssistant, mock_petrol_lu, price_entries
+    hass: HomeAssistant, mock_petrol_lu, price_entries, caplog
 ) -> None:
     """A stale / mis-edited feed (today's price differs) is not trusted."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.letzfuel_ha")
     today = dt_util.now().date()
     tomorrow = today + timedelta(days=1)
     stale = sheet_json(
@@ -554,6 +559,10 @@ async def test_primary_disagreeing_with_provider_falls_back(
     assert coordinator.announcement_status["backup_feed"]["outcome"] == "announced"
     assert coordinator.fuel_prices(FuelType.DIESEL).upcoming.price_incl_vat == Decimal(
         "1.905"
+    )
+    assert (
+        f"Announcement source live_sheet disagrees with {PetrolLuProvider.name} "
+        "on today's price" in caplog.text
     )
 
     await _unload(hass, entry)
