@@ -707,7 +707,8 @@ cards:
 ## Removal
 
 1. **Settings → Devices & services → LëtzFuel HA**, three-dot menu →
-   **Delete**. The recipients and the stored state of the entry go with it.
+   **Delete**. The recipients, the stored state of the entry and its repair
+   issues go with it.
 2. Optional: **Settings → Marketplace** → **LëtzFuel HA** → three-dot menu →
    **Uninstall**, then restart Home Assistant.
 3. Optional: the imported price history stays in long-term statistics;
