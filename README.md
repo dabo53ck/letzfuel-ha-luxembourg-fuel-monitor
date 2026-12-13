@@ -637,16 +637,44 @@ cards:
 - **A notification arrives twice:** an automation from the old notifications
   blueprint (0.1.x) still runs. A repair issue under **Settings → Repairs**
   names it and turns it off.
+- **A notification doesn't arrive:** turn on debug logging (see below) and
+  wait for the next one. Each decision about a recipient leaves one line,
+  such as
+  `Notification announced for recipient 01J...: held back (Only when home)`.
+  The types are named as in `send_notification` (the threshold with its
+  fuel), plus `correction` and `reminder`. Lines from that action have
+  `(action)` after the type; when it sent nothing, they give its `reason`.
+  No line at all means nothing was due: the recommendation didn't change, the
+  price stayed on the same side of the threshold, or the morning reminder
+  isn't due yet. A switched-off price threshold or morning reminder leaves no
+  line either. The diagnostics list each recipient's ID. The outcome is one
+  of these:
+  - `sent (notify.mobile_app_<device>)`: Home Assistant accepted it for that
+    device. If the push fails after that, the Mobile App integration logs an
+    error of its own.
+  - `clear sent`: the request to remove an older notification of that type
+    went out, whether or not one was showing.
+  - `held back`: **Only when home / away** kept it back. If
+    `presence entity unavailable`, `unknown` or `not found` follows, that
+    entity has no usable state.
+  - `skipped`: it wasn't sent for another reason, for example `switched off`,
+    `awaiting_price is not selected` or `no notify service` (no Companion app
+    device).
 - **Diagnostics:** **Settings → Devices & services → LëtzFuel HA**, three-dot
   menu → **Download diagnostics**. Recipient names, their devices, persons and
   presence entities, the fuel level and its entity, and the tap target are
-  removed from the file.
+  removed from the file. Each recipient keeps its ID, which is how the debug
+  log names it.
 - **Debug logging:** enable it on the integration entry, or add
   `custom_components.letzfuel_ha: debug` under `logger:` → `logs:` in
   `configuration.yaml`. The log shows each fetch, what the announcement feeds
-  returned and the price events. Sent notifications are not logged; only a
-  notification that can't be sent leaves a warning, which names the notify
-  service or entity and so the device name.
+  returned, the price events and what happened to each notification (see
+  **A notification doesn't arrive**). Recipients appear by their ID, and the
+  text of a notification is not logged. A notification that can't be sent
+  leaves a warning that names the notify service or entity. These warnings and
+  the lines about sent notifications therefore contain the device name. A
+  held-back line shows whether the person was at home at that time. Check the
+  log before you share it.
 
 ## Known limitations
 

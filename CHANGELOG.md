@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The debug log shows what happens to each notification** (#37). For each
+  recipient it says whether a notification was sent and through which notify
+  service, held back by **Only when home / away**, or skipped and why, for
+  example because its type is switched off. Recipients appear by an ID, which
+  the diagnostics now list too. Their names and the text of the notifications
+  are not logged.
+
 ### Fixed
 
 - **The live countdown follows Only when home / away** (#35). While the
