@@ -24,6 +24,13 @@ All notable changes to this project are documented here. The format follows
   the setting.
 - A running live countdown is now removed once the new price applies, also
   when **Live countdown to midnight** was switched off in the meantime.
+- **The repair issue "Tomorrow's price is only shown late" no longer goes away
+  after a restart** (#36). The integration now saves when the announcement
+  feed stopped working, so a restart or a reload no longer starts the 3 days
+  again. Time while Home Assistant is off counts as well. Turning off **Fetch
+  tomorrow's announced price** ends the count and removes the issue.
+- A damaged outage start in the saved data no longer makes the setup retry
+  over and over. The count for that outage starts again.
 
 ## [v0.3.1] - 2026-12-10
 
