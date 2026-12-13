@@ -31,6 +31,17 @@ All notable changes to this project are documented here. The format follows
   tomorrow's announced price** ends the count and removes the issue.
 - A damaged outage start in the saved data no longer makes the setup retry
   over and over. The count for that outage starts again.
+- **Starting Home Assistant no longer makes the recorder drop an hour of
+  statistics for all sensors** (#39). This happened when Home Assistant
+  started, or the integration was reloaded, before the recorder had compiled
+  the first hour of the day: between midnight and about 01:00, or later after
+  Home Assistant had been off at that time. The history import had already
+  written a row for that hour, so the recorder's compile failed with "Blocked
+  attempt to insert duplicated statistic rows" and "Error executing query" in
+  the log. The recorder then dropped what it had compiled for that hour, for
+  all sensors, and after a downtime the hours Home Assistant missed while off
+  could be lost as well. The import now stops at yesterday and leaves the
+  hours the recorder still has to compile to it.
 
 ## [v0.3.1] - 2026-12-10
 

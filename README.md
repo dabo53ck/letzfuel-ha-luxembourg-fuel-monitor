@@ -504,9 +504,10 @@ data:
 ## 30-day average, month high / low, and derivative trend
 
 Home Assistant's own helpers work out averages, highs and lows from the recorded
-prices. On setup the published price history is
+prices. On setup the published price history up to yesterday is
 backfilled into each `sensor.*_price` entity's own long-term statistics, so its
-history graph has data from before you installed it; the helpers below read the
+history graph has data from before you installed it. Today's hours come from
+the recorder, which compiles them from the sensor. The helpers below read the
 recorded states and fill up from then on:
 
 **30-day average**: add a [Statistics helper](https://www.home-assistant.io/integrations/statistics/)
