@@ -14,6 +14,7 @@ from homeassistant.core import (
     HomeAssistant,
     callback,
 )
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
@@ -106,7 +107,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: LuxFuelConfigEntry) -> 
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: LuxFuelConfigEntry) -> None:
-    """Delete what the entry kept in .storage, so a removal leaves nothing behind."""
+    """Delete the entry's repair issues and stored data, so nothing is left behind."""
+    # Home Assistant 2026.7 can't link an issue to its entry, so without this
+    # the issues would stay until the next start. Every issue of the domain
+    # belongs to this entry, because only one entry is allowed.
+    for domain, issue_id in list(ir.async_get(hass).issues):
+        if domain == DOMAIN:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
     # The coordinator keeps its state and the last known prices, the notifier
     # what it has already sent; all three are keyed by the entry id.
     for suffix in ("", ".prices", ".notifications"):
