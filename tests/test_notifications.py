@@ -13,7 +13,7 @@ from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -578,6 +578,9 @@ async def test_diagnostics_hide_the_recipient(
     diag = await async_get_config_entry_diagnostics(hass, entry)
 
     (recipient,) = diag["notification_targets"]
+    # the ID the debug log names the recipient by stays
+    (subentry,) = entry.subentries.values()
+    assert recipient["id"] == subentry.subentry_id
     assert recipient["title"] == "**REDACTED**"
     data = recipient["data"]
     for key in ("person", "devices", "tap_dashboard_path"):
@@ -1213,4 +1216,472 @@ async def test_no_reminder_without_a_drop(
     morning = dt_util.now().replace(hour=8, minute=0, second=0, microsecond=0)
     await entry.runtime_data.notifier.async_check_reminders(morning)
     assert calls == []
+    await _unload(hass, entry)
+
+
+# -- the debug log of each decision (#37) ----------------------------------------
+
+_LOGGER_NAME = "custom_components.letzfuel_ha.notifications"
+_PHONE = "notify.mobile_app_phone"
+_NO_MATCH = "no change matches its fuels, direction and minimum change"
+_ANNOUNCED = {
+    "fuel": "diesel",
+    "current_price": 1.865,
+    "upcoming_price": 1.905,
+    "delta": 0.04,
+    "direction": "up",
+    "effective_date": "2026-10-09",
+}
+_CHANGED = {
+    "fuel": "diesel",
+    "old_price": 1.865,
+    "new_price": 1.905,
+    "effective_date": "2026-10-09",
+}
+_CORRECTED = {
+    "fuel": "diesel",
+    "effective_date": "2026-10-09",
+    "announced_price": 1.905,
+    "corrected_price": 1.915,
+    "current_price": 1.865,
+}
+
+
+def _decisions(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The debug lines of the notifications module, in order."""
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == _LOGGER_NAME and record.levelno == logging.DEBUG
+    ]
+
+
+def _line(
+    entry: MockConfigEntry, kind: str, outcome: str, why: str, title: str = "Target 0"
+) -> str:
+    """The debug line of a decision about the recipient called ``title``."""
+    (subentry_id,) = (
+        sub.subentry_id for sub in entry.subentries.values() if sub.title == title
+    )
+    return f"Notification {kind} for recipient {subentry_id}: {outcome} ({why})"
+
+
+async def test_debug_log_sent_and_quiet_otherwise(
+    hass: HomeAssistant,
+    mock_petrol_lu,
+    price_entries,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    device_id, calls = _phone(hass)
+    target = _target(device_id, person=PERSON, tap_dashboard_path="/lovelace/fuel")
+    entry = await _setup(hass, _entry(target))
+    # the first update: the recommendation has nothing to compare with yet
+    assert _decisions(caplog) == [
+        _line(
+            entry, "recommendation", "skipped", "first check, nothing to compare with"
+        )
+    ]
+
+    caplog.clear()
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert _decisions(caplog) == [
+        _line(entry, "announced", "sent", _PHONE),
+        _line(entry, "recommendation", "skipped", "switched off"),
+        _line(entry, "countdown", "skipped", "switched off"),
+    ]
+    # neither the recipient's name, person, device ID, tap target nor the text
+    logged = "\n".join(_decisions(caplog))
+    for private in ("Target 0", PERSON, device_id, "/lovelace/fuel", "DIESEL"):
+        assert private not in logged
+
+    # a fetch without news and a reload decide nothing, so they log nothing
+    caplog.clear()
+    await entry.runtime_data.async_refresh()
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert _decisions(caplog) == []
+    await _unload(hass, entry)
+
+
+@pytest.mark.parametrize(
+    ("mode", "state", "why"),
+    [
+        ("home", "not_home", "Only when home"),
+        ("away", "home", "Only when away"),
+        ("home", "unavailable", "Only when home, presence entity unavailable"),
+        ("home", "unknown", "Only when home, presence entity unknown"),
+        ("home", None, "Only when home, presence entity not found"),
+    ],
+)
+async def test_debug_log_held_back_by_presence(
+    hass: HomeAssistant,
+    mock_petrol_lu,
+    price_entries,
+    caplog: pytest.LogCaptureFixture,
+    mode: str,
+    state: str | None,
+    why: str,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    device_id, calls = _phone(hass)
+    if state is not None:
+        hass.states.async_set(PERSON, state)
+    target = {**_countdown_target(device_id, mode), "announced": _section(True)}
+    entry = await _setup(hass, _entry(target))
+    caplog.clear()
+
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert calls == []
+    assert _decisions(caplog) == [
+        _line(entry, kind, "held back", why)
+        for kind in ("announced", "recommendation", "countdown")
+    ]
+    assert not [line for line in _decisions(caplog) if PERSON in line]
+    await _unload(hass, entry)
+
+
+async def test_debug_log_critical_override(
+    hass: HomeAssistant,
+    mock_petrol_lu,
+    price_entries,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    device_id, calls = _phone(hass)
+    hass.states.async_set(PERSON, "not_home")
+    target = {
+        **_countdown_target(device_id, priority="critical"),
+        "announced": _section(True, priority="critical"),
+    }
+    entry = await _setup(hass, _entry(target))
+    caplog.clear()
+
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    # critical notifications go out while away; the countdown has no priority
+    assert len(calls) == 2
+    assert _decisions(caplog) == [
+        _line(entry, "announced", "sent", _PHONE),
+        _line(entry, "recommendation", "sent", _PHONE),
+        _line(entry, "countdown", "held back", "Only when home"),
+    ]
+    await _unload(hass, entry)
+
+
+async def test_debug_log_skipped_and_why(
+    hass: HomeAssistant, mock_petrol_lu, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    device_id, calls = _phone(hass)
+    # announcements only from 5 ct/L on; "new price in effect" is off
+    entry = await _setup(
+        hass, _entry(_target(device_id, announced=_section(True, min_delta=0.05)))
+    )
+    caplog.clear()
+
+    await entry.runtime_data.notifier.async_handle_events([_ANNOUNCED], [_CHANGED], [])
+    await hass.async_block_till_done()
+
+    assert [c.data["message"] for c in calls] == ["clear_notification"]
+    assert _decisions(caplog) == [
+        _line(entry, "announced", "clear sent", _PHONE),
+        _line(entry, "announced", "skipped", _NO_MATCH),
+        _line(entry, "effective", "skipped", "switched off"),
+    ]
+    await _unload(hass, entry)
+
+
+async def test_debug_log_correction_of_a_type_that_is_off(
+    hass: HomeAssistant, mock_petrol_lu, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    device_id, calls = _phone(hass)
+    entry = await _setup(hass, _entry(_target(device_id, announced=_section(False))))
+    caplog.clear()
+
+    await entry.runtime_data.notifier.async_handle_events([], [], [_CORRECTED])
+    await hass.async_block_till_done()
+
+    assert calls == []
+    # corrections follow the announced price's settings
+    assert _decisions(caplog) == [
+        _line(entry, "correction", "skipped", "announced price is switched off")
+    ]
+    await _unload(hass, entry)
+
+
+async def test_debug_log_correction_and_new_price(
+    hass: HomeAssistant, mock_petrol_lu, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    device_id, calls = _phone(hass)
+    entry = await _setup(hass, _entry(_target(device_id, effective=_section(True))))
+    caplog.clear()
+    notifier = entry.runtime_data.notifier
+
+    await notifier.async_handle_events([], [], [_CORRECTED])
+    await notifier.async_handle_events([], [_CHANGED], [])
+    await hass.async_block_till_done()
+
+    assert [c.data["data"]["tag"] for c in calls] == [
+        "letzfuel_announced",
+        "letzfuel_announced",
+        "letzfuel_effective",
+    ]
+    assert _decisions(caplog) == [
+        _line(entry, "correction", "sent", _PHONE),
+        _line(entry, "announced", "clear sent", _PHONE),
+        _line(entry, "effective", "sent", _PHONE),
+    ]
+    await _unload(hass, entry)
+
+
+async def test_debug_log_type_off_ignores_a_broken_event(
+    hass: HomeAssistant, mock_petrol_lu, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A broken event for a type that is off doesn't fail the update."""
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    device_id, _ = _phone(hass)
+    entry = await _setup(hass, _entry(_target(device_id)))  # effective is off
+    caplog.clear()
+
+    broken = {**_CHANGED, "old_price": None}
+    await entry.runtime_data.notifier.async_handle_events([], [broken], [])
+    await hass.async_block_till_done()
+
+    assert _decisions(caplog) == [
+        _line(entry, "announced", "clear sent", _PHONE),
+        _line(entry, "effective", "skipped", "switched off"),
+    ]
+    await _unload(hass, entry)
+
+
+async def test_debug_log_recommendation_and_countdown(
+    hass: HomeAssistant,
+    mock_petrol_lu,
+    price_entries,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    device_id, calls = _phone(hass)
+    target = _target(
+        device_id,
+        announced=_section(False),
+        recommendation={
+            "enabled": True,
+            "states": ["refuel_today"],
+            "no_change": False,
+            "priority": "normal",
+        },
+        countdown={"enabled": True},
+    )
+    entry = await _setup(hass, _entry(target))
+    caplog.clear()
+
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert [c.data["data"]["tag"] for c in calls] == [
+        "letzfuel_recommendation",
+        "letzfuel_countdown",
+    ]
+    assert _decisions(caplog) == [
+        _line(entry, "announced", "skipped", "switched off"),
+        _line(entry, "recommendation", "sent", _PHONE),
+        _line(entry, "countdown", "sent", _PHONE),
+    ]
+
+    # just after midnight: a state the recipient didn't pick, and the stale
+    # recommendation and the countdown are removed
+    caplog.clear()
+    (subentry,) = entry.subentries.values()
+    await entry.runtime_data.notifier._recommendation(
+        subentry, "refuel_today", "awaiting_price"
+    )
+    await hass.async_block_till_done()
+    assert _decisions(caplog) == [
+        _line(entry, "recommendation", "skipped", "awaiting_price is not selected"),
+        _line(entry, "recommendation", "clear sent", _PHONE),
+        _line(entry, "countdown", "clear sent", _PHONE),
+    ]
+    await _unload(hass, entry)
+
+
+async def test_debug_log_threshold(
+    hass: HomeAssistant,
+    mock_petrol_lu,
+    price_entries,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    device_id, calls = _phone(hass)
+    threshold = {
+        "enabled": True,
+        "fuels": ["primary"],
+        "below": 1.85,
+        "priority": "normal",
+    }
+    target = _target(device_id, announced=_section(False), threshold=threshold)
+    entry = await _setup(hass, _entry(target))  # Diesel 1.865: above
+    caplog.clear()
+
+    day, prices = price_entries[-1]
+    cheaper = [
+        *price_entries[:-1],
+        (day, {**prices, FuelType.DIESEL: (D("1.840"), D("1.573"))}),
+    ]
+    sheet_today = {
+        FuelType.DIESEL: "1.840",
+        FuelType.SP95: "1.792",
+        FuelType.SP98: "1.983",
+    }
+    mock_petrol_lu(
+        cheaper, sheet_payload=sheet_json([(dt_util.now().date(), sheet_today)])
+    )
+    coordinator = entry.runtime_data
+    coordinator.provider._cache = None  # skip the 5-min page cache
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()  # still below: nothing new to decide
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert [line for line in _decisions(caplog) if "threshold" in line] == [
+        _line(entry, "threshold diesel", "sent", _PHONE)
+    ]
+
+    # a new target the price is already below: nothing until it crosses again
+    caplog.clear()
+    (subentry,) = entry.subentries.values()
+    hass.config_entries.async_update_subentry(
+        entry,
+        subentry,
+        data={**subentry.data, "threshold": {**threshold, "below": 1.9}},
+    )
+    await hass.async_block_till_done()
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert _decisions(caplog) == [
+        _line(
+            entry,
+            "threshold diesel",
+            "skipped",
+            "already below the target at the first check",
+        )
+    ]
+    await _unload(hass, entry)
+
+
+async def test_debug_log_without_a_notify_service(
+    hass: HomeAssistant,
+    mock_petrol_lu,
+    price_entries,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    hass.states.async_set(PERSON, "home")  # a person without a Companion app
+    entry = await _setup(hass, _entry(_target("", devices=[], person=PERSON)))
+    caplog.clear()
+
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert _decisions(caplog)[0] == _line(
+        entry, "announced", "skipped", "no notify service"
+    )
+    await _unload(hass, entry)
+
+
+async def test_debug_log_one_line_per_device(
+    hass: HomeAssistant,
+    mock_petrol_lu,
+    price_entries,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    phone, _ = _phone(hass)
+    broken, _ = _phone(hass, "broken")
+    tablet, _ = _phone(hass, "tablet")
+
+    async def fail(call: ServiceCall) -> None:
+        raise HomeAssistantError("push failed")
+
+    hass.services.async_register("notify", "mobile_app_broken", fail)
+    entry = await _setup(hass, _entry(_target(phone, devices=[phone, broken, tablet])))
+    caplog.clear()
+
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    # a device whose call fails only leaves the warning
+    assert "Could not send a notification via notify.mobile_app_broken" in caplog.text
+    assert [line for line in _decisions(caplog) if "announced" in line] == [
+        _line(entry, "announced", "sent", _PHONE),
+        _line(entry, "announced", "sent", "notify.mobile_app_tablet"),
+    ]
+    await _unload(hass, entry)
+
+
+@pytest.mark.usefixtures("reminder_clock")
+async def test_debug_log_morning_reminder(
+    hass: HomeAssistant, mock_petrol_lu, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    device_id, calls = _phone(hass)
+    mock_petrol_lu(_falling())
+    entry = _entry(_reminder_target(device_id))
+    await _setup_with_tank(hass, entry)
+    caplog.clear()
+    notifier = entry.runtime_data.notifier
+    morning = dt_util.now().replace(hour=7, minute=0, second=0, microsecond=0)
+
+    await notifier.async_check_reminders(morning)  # not yet
+    await notifier.async_check_reminders(morning.replace(minute=31))
+    await notifier.async_check_reminders(morning.replace(hour=9))  # done today
+    assert len(calls) == 1
+    # the once-a-minute check only logs the reminder that is due
+    assert _decisions(caplog) == [_line(entry, "reminder", "sent", _PHONE)]
+    await _unload(hass, entry)
+
+
+async def test_debug_log_send_notification_action(
+    hass: HomeAssistant,
+    mock_petrol_lu,
+    price_entries,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=_LOGGER_NAME)
+    device_id, calls = _phone(hass)
+    entry = await _setup(hass, _entry(_target(device_id), _target("", devices=[])))
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    calls.clear()
+    caplog.clear()
+
+    await _send(hass, type="announced", target="Target 0", preview=True)
+    await _send(hass, type="threshold", target="Target 0")
+    await _send(hass, type="recommendation")
+    await _send(hass, type="countdown_end", target="Target 0")
+
+    assert [c.data["message"] for c in calls] == ["Refuel today", "clear_notification"]
+    # the action's lines are marked and use its reason codes
+    assert _decisions(caplog) == [
+        _line(entry, "announced (action)", "skipped", "preview"),
+        _line(entry, "threshold (action)", "skipped", "no_threshold"),
+        _line(entry, "recommendation (action)", "sent", _PHONE),
+        _line(entry, "recommendation (action)", "skipped", "no_devices", "Target 1"),
+        _line(entry, "countdown_end (action)", "clear sent", _PHONE),
+    ]
     await _unload(hass, entry)

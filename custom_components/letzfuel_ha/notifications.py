@@ -14,6 +14,7 @@ from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigSubentry
+from homeassistant.const import STATE_HOME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_change
@@ -71,10 +72,39 @@ REASON_NO_ANNOUNCEMENT = "no_announcement"
 REASON_NO_PRICE_CHANGE = "no_price_change"
 REASON_NO_THRESHOLD = "no_threshold"
 
+# What the debug log says about a notification: the kinds without a section of
+# their own, the outcomes and the most common reasons.
+_KIND_CORRECTION = "correction"
+_KIND_REMINDER = "reminder"
+_SENT = "sent"
+_CLEAR_SENT = "clear sent"
+_HELD_BACK = "held back"
+_SKIPPED = "skipped"
+_SWITCHED_OFF = "switched off"
+_NO_MATCH = "no change matches its fuels, direction and minimum change"
+_CLEAR = "clear_notification"
+
 
 def clear(tag: str) -> dict[str, Any]:
     """`notify` service data that removes the notification with ``tag``."""
-    return {"message": "clear_notification", "data": {"tag": tag}}
+    return {"message": _CLEAR, "data": {"tag": tag}}
+
+
+def _log_decision(target: ConfigSubentry, kind: str, outcome: str, why: str) -> None:
+    """One debug line about what happened to a recipient's notification.
+
+    The recipient is named by its ID, which the diagnostics list too. Its
+    title is usually a person's name, so it stays out, as do the person and
+    presence entity, the device IDs, the tap target and the text. A sent line
+    names the notify service, which contains the device name.
+    """
+    _LOGGER.debug(
+        "Notification %s for recipient %s: %s (%s)",
+        kind,
+        target.subentry_id,
+        outcome,
+        why,
+    )
 
 
 COUNTDOWN_END: Mapping[str, Any] = clear(TAG_COUNTDOWN)
@@ -300,12 +330,16 @@ class Notifier:
             eff = data.get(NOTIFY_EFFECTIVE, {})
             if changed:
                 # The announced price now applies: its notification is stale.
-                await self._deliver(target, clear(TAG_ANNOUNCED))
-            if ann.get("enabled") and announced:
-                lines = announced_lines(announced, ann, primary, lang)
-                if lines:
+                await self._deliver(target, NOTIFY_ANNOUNCED, clear(TAG_ANNOUNCED))
+            # The lines are only built for a type that is on, so an event for
+            # a type that is off can't fail the update.
+            if announced:
+                if not ann.get("enabled"):
+                    _log_decision(target, NOTIFY_ANNOUNCED, _SKIPPED, _SWITCHED_OFF)
+                elif lines := announced_lines(announced, ann, primary, lang):
                     await self._send(
                         target,
+                        NOTIFY_ANNOUNCED,
                         t["announced_title"],
                         lines,
                         TAG_ANNOUNCED,
@@ -314,11 +348,17 @@ class Notifier:
                             target, lines_fuel(announced, ann, primary), tomorrow=True
                         ),
                     )
-            if ann.get("enabled") and corrected:
-                lines = corrected_lines(corrected, ann, primary, lang)
-                if lines:
+                else:
+                    _log_decision(target, NOTIFY_ANNOUNCED, _SKIPPED, _NO_MATCH)
+            if corrected:
+                if not ann.get("enabled"):
+                    # Corrections follow the settings of the announced price.
+                    why = "announced price is switched off"
+                    _log_decision(target, _KIND_CORRECTION, _SKIPPED, why)
+                elif lines := corrected_lines(corrected, ann, primary, lang):
                     await self._send(
                         target,
+                        _KIND_CORRECTION,
                         t["corrected_title"],
                         lines,
                         TAG_ANNOUNCED,
@@ -329,17 +369,23 @@ class Notifier:
                             tomorrow=_is_future(corrected),
                         ),
                     )
-            if eff.get("enabled") and changed:
-                lines = effective_lines(changed, eff, primary, lang)
-                if lines:
+                else:
+                    _log_decision(target, _KIND_CORRECTION, _SKIPPED, _NO_MATCH)
+            if changed:
+                if not eff.get("enabled"):
+                    _log_decision(target, NOTIFY_EFFECTIVE, _SKIPPED, _SWITCHED_OFF)
+                elif lines := effective_lines(changed, eff, primary, lang):
                     await self._send(
                         target,
+                        NOTIFY_EFFECTIVE,
                         t["effective_title"],
                         lines,
                         TAG_EFFECTIVE,
                         eff,
                         self._fuel_tap(target, lines_fuel(changed, eff, primary)),
                     )
+                else:
+                    _log_decision(target, NOTIFY_EFFECTIVE, _SKIPPED, _NO_MATCH)
 
     async def async_handle_update(self, price_set: PriceSet) -> None:
         """Recommendation, live countdown and threshold after each update."""
@@ -357,6 +403,8 @@ class Notifier:
             previous = state.get("recommendation")
             if previous is None:
                 state["recommendation"] = recommendation  # first sight: no alert
+                why = "first check, nothing to compare with"
+                _log_decision(target, NOTIFY_RECOMMENDATION, _SKIPPED, why)
                 changed = True
             elif previous != recommendation:
                 await self._recommendation(target, previous, recommendation, price_set)
@@ -402,6 +450,7 @@ class Notifier:
             t = texts(target.data.get(NOTIFY_LANGUAGE, "en"))
             await self._send(
                 target,
+                _KIND_REMINDER,
                 t["rec_title"],
                 self._rec_lines(t, RECOMMENDATION_PRICE_DROPPED, price_set, target),
                 TAG_RECOMMENDATION,
@@ -422,9 +471,11 @@ class Notifier:
         stays untouched, so the regular notifications are not affected.
 
         Each result says why nothing was sent, if so: ``preview``,
-        ``no_devices``, or one of the reasons of :meth:`_compose`.
+        ``no_devices``, or one of the reasons of :meth:`_compose`. The debug
+        log marks these lines as coming from the action.
         """
         results = []
+        logged_kind = f"{kind} (action)"
         for target in targets:
             service_data, reason = self._compose(target, kind)
             services = self._services(target)
@@ -432,8 +483,10 @@ class Notifier:
                 reason = REASON_NO_DEVICES
             if reason is None and preview:
                 reason = REASON_PREVIEW
-            if reason is None and service_data is not None:
-                await self._deliver(target, service_data)
+            if reason is not None:
+                _log_decision(target, logged_kind, _SKIPPED, reason)
+            elif service_data is not None:
+                await self._deliver(target, logged_kind, service_data)
             results.append(
                 {
                     "target": target.title,
@@ -558,9 +611,15 @@ class Notifier:
         wanted = current in rec.get("states", [RECOMMENDATION_REFUEL_TODAY]) or (
             rec.get("no_change") and current == RECOMMENDATION_NO_CHANGE
         )
-        if rec.get("enabled") and wanted:
+        if not rec.get("enabled"):
+            _log_decision(target, NOTIFY_RECOMMENDATION, _SKIPPED, _SWITCHED_OFF)
+        elif not wanted:
+            why = f"{current} is not selected"
+            _log_decision(target, NOTIFY_RECOMMENDATION, _SKIPPED, why)
+        else:
             await self._send(
                 target,
+                NOTIFY_RECOMMENDATION,
                 t["rec_title"],
                 self._rec_lines(t, current, price_set, target),
                 TAG_RECOMMENDATION,
@@ -570,16 +629,22 @@ class Notifier:
         if current in _NEW_DAY and previous not in _NEW_DAY:
             # The new price applies (normally just after midnight): the
             # recommendation for the old one is stale.
-            await self._deliver(target, clear(TAG_RECOMMENDATION))
+            await self._deliver(
+                target, NOTIFY_RECOMMENDATION, clear(TAG_RECOMMENDATION)
+            )
         if current == RECOMMENDATION_REFUEL_TODAY:
-            if data.get(NOTIFY_COUNTDOWN, {}).get("enabled"):
+            if not data.get(NOTIFY_COUNTDOWN, {}).get("enabled"):
+                _log_decision(target, NOTIFY_COUNTDOWN, _SKIPPED, _SWITCHED_OFF)
+            else:
                 # The countdown has no priority of its own, so a critical
                 # "Refuel today" doesn't take it past Only when home / away.
-                await self._send_data(target, self._countdown(target), PRIORITY_NORMAL)
+                await self._send_data(
+                    target, NOTIFY_COUNTDOWN, self._countdown(target), PRIORITY_NORMAL
+                )
         elif previous == RECOMMENDATION_REFUEL_TODAY:
             # Sent while away too, and after the countdown was switched off:
             # a countdown sent earlier must not stay on the phone.
-            await self._deliver(target, COUNTDOWN_END)
+            await self._deliver(target, NOTIFY_COUNTDOWN, COUNTDOWN_END)
 
     def _countdown(self, target: ConfigSubentry) -> dict[str, Any]:
         """Live notification counting down to midnight, when today's price ends."""
@@ -639,9 +704,20 @@ class Notifier:
             if was is None or was != below:
                 below_state[fuel] = below
                 changed = True
-            if below and was is False:
+            if not below or was is True:
+                # Only a crossing notifies. This runs after every fetch, so
+                # staying above or below isn't logged.
+                continue
+            kind = f"{NOTIFY_THRESHOLD} {fuel}"
+            if was is None:
+                # A new recipient or target the price is already below gets
+                # nothing until the price crosses it.
+                why = "already below the target at the first check"
+                _log_decision(target, kind, _SKIPPED, why)
+            else:
                 await self._send(
                     target,
+                    kind,
                     t["threshold_title"],
                     [threshold_line(fuel, price, limit, t)],
                     TAG_THRESHOLD,
@@ -714,33 +790,45 @@ class Notifier:
     async def _send(
         self,
         target: ConfigSubentry,
+        kind: str,
         title: str,
         lines: list[str],
         tag: str,
         section: Mapping[str, Any],
         tap: Mapping[str, Any],
     ) -> None:
+        """Send a notification; ``kind`` names it in the debug log."""
         priority = section.get("priority", "normal")
         await self._send_data(
-            target, message(title, lines, tag, priority, tap), priority
+            target, kind, message(title, lines, tag, priority, tap), priority
         )
 
     async def _send_data(
-        self, target: ConfigSubentry, service_data: Mapping[str, Any], priority: str
+        self,
+        target: ConfigSubentry,
+        kind: str,
+        service_data: Mapping[str, Any],
+        priority: str,
     ) -> None:
         """Deliver unless Only when home / away holds it back.
 
         Every notification except the clears goes through this check; the
         send_notification action skips it on purpose.
         """
-        if not self._presence_ok(target, priority):
+        if why := self._held_back(target, priority):
+            _log_decision(target, kind, _HELD_BACK, why)
             return
-        await self._deliver(target, service_data)
+        await self._deliver(target, kind, service_data)
 
     async def _deliver(
-        self, target: ConfigSubentry, service_data: Mapping[str, Any]
+        self, target: ConfigSubentry, kind: str, service_data: Mapping[str, Any]
     ) -> None:
-        for service in self._services(target):
+        """Send to every device of the recipient; ``kind`` names it in the log."""
+        services = self._services(target)
+        if not services:
+            _log_decision(target, kind, _SKIPPED, "no notify service")
+        outcome = _CLEAR_SENT if service_data.get("message") == _CLEAR else _SENT
+        for service in services:
             try:
                 await self.hass.services.async_call(
                     "notify", service, dict(service_data), blocking=True
@@ -751,19 +839,38 @@ class Notifier:
                     service,
                     exc_info=True,
                 )
+            else:
+                # The call went through. If the push fails later, the Mobile
+                # App integration logs that itself.
+                _log_decision(target, kind, outcome, f"notify.{service}")
 
-    def _presence_ok(self, target: ConfigSubentry, priority: str) -> bool:
+    def _held_back(self, target: ConfigSubentry, priority: str) -> str | None:
+        """Why Only when home / away holds a notification back, or None.
+
+        The reason never names the entity or a zone. It adds that the entity
+        is unavailable, unknown or missing, which is the likely cause when
+        every notification is held back.
+        """
         presence = target.data.get(NOTIFY_PRESENCE, {})
         # Recipients from before the switch had no "enabled": an entity was it.
         if not presence.get("enabled", bool(presence.get("entity"))):
-            return True
+            return None
         entity_id = presence.get("entity") or target.data.get(NOTIFY_PERSON)
         if not entity_id:
-            return True
+            return None
         if priority == PRIORITY_CRITICAL and presence.get("critical_overrides", True):
-            return True
-        home = self.hass.states.is_state(entity_id, "home")
-        return home if presence.get("mode", "home") == "home" else not home
+            return None
+        state = self.hass.states.get(entity_id)
+        home = state is not None and state.state == STATE_HOME
+        only_home = presence.get("mode", "home") == "home"
+        if home == only_home:
+            return None
+        why = "Only when home" if only_home else "Only when away"
+        if state is None:
+            return f"{why}, presence entity not found"
+        if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return f"{why}, presence entity {state.state}"
+        return why
 
     def _services(self, target: ConfigSubentry) -> list[str]:
         """notify.mobile_app_<slug> for each Companion app device of the recipient.

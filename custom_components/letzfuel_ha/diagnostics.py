@@ -88,9 +88,11 @@ async def async_get_config_entry_diagnostics(
             ),
         },
         "announcement_sources": dict(coordinator.announcement_status),
-        # A recipient's title is usually a person's name.
+        # A recipient's title is usually a person's name. The ID is what the
+        # debug log names a recipient by; it holds no personal data.
         "notification_targets": [
             {
+                "id": sub.subentry_id,
                 "title": REDACTED,
                 "data": async_redact_data(dict(sub.data), _REDACT),
             }
