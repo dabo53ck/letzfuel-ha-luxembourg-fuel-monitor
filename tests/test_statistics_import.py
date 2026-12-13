@@ -8,7 +8,15 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from homeassistant.components.recorder.statistics import statistics_during_period
+from homeassistant.components.recorder.models import (
+    StatisticData,
+    StatisticMeanType,
+    StatisticMetaData,
+)
+from homeassistant.components.recorder.statistics import (
+    async_import_statistics,
+    statistics_during_period,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from sqlalchemy.exc import SQLAlchemyError
@@ -52,15 +60,37 @@ def _hours(day: date) -> list[datetime]:
     return hours
 
 
-def _recorded(start: datetime, mean: float) -> dict[str, Any]:
+def _recorded(
+    start: datetime, mean: float, low: float | None = None, high: float | None = None
+) -> dict[str, Any]:
     """An hourly row as the recorder returns it (statistics_during_period)."""
     return {
         "start": start.timestamp(),
         "end": (start + timedelta(hours=1)).timestamp(),
         "mean": mean,
-        "min": mean,
-        "max": mean,
+        "min": mean if low is None else low,
+        "max": mean if high is None else high,
     }
+
+
+def _record_hours(
+    hass: HomeAssistant, statistic_id: str, hours: dict[datetime, float]
+) -> None:
+    """Write hourly rows the way the recorder compiles them from the states."""
+    metadata = StatisticMetaData(
+        has_sum=False,
+        mean_type=StatisticMeanType.ARITHMETIC,
+        name=None,
+        source="recorder",
+        statistic_id=statistic_id,
+        unit_class=None,
+        unit_of_measurement="€/L",
+    )
+    async_import_statistics(
+        hass,
+        metadata,
+        [StatisticData(start=s, mean=v, min=v, max=v) for s, v in hours.items()],
+    )
 
 
 async def _compile_hour(hass: HomeAssistant, start: datetime) -> None:
@@ -74,8 +104,8 @@ async def _compile_hour(hass: HomeAssistant, start: datetime) -> None:
 
 async def _hourly(
     hass: HomeAssistant, recorder: Any, statistic_id: str, day: date
-) -> dict[datetime, float | None]:
-    """The hourly means the recorder holds for ``statistic_id`` on ``day``."""
+) -> dict[datetime, tuple[float | None, float | None, float | None]]:
+    """The hourly mean, min and max the recorder holds for ``statistic_id``."""
     stats = await recorder.async_add_executor_job(
         statistics_during_period,
         hass,
@@ -84,10 +114,14 @@ async def _hourly(
         {statistic_id},
         "hour",
         None,
-        {"mean"},
+        {"mean", "min", "max"},
     )
     return {
-        dt_util.utc_from_timestamp(row["start"]): row.get("mean")
+        dt_util.utc_from_timestamp(row["start"]): (
+            row.get("mean"),
+            row.get("min"),
+            row.get("max"),
+        )
         for row in stats.get(statistic_id, [])
     }
 
@@ -133,6 +167,129 @@ def test_daily_statistics_leave_midnights_to_the_recorder() -> None:
     assert [r["start"].date() for r in rows] == [first, date(2026, 12, 2)]
     # No recorded hours at all (a fresh install): every day is imported.
     assert len(_daily_statistics(dict, points, first, date(2026, 12, 4))) == 4
+
+
+def test_daily_statistics_correct_wrong_hours() -> None:
+    """Hours recorded with a wrong price get the day's official price (#38)."""
+    day = date(2026, 12, 8)
+    points = [
+        _point(date(2026, 12, 4), "1.831"),
+        _point(day, "1.772"),
+        _point(date(2026, 12, 9), "1.772"),
+    ]
+    hours = _hours(day)
+    recorded = [_recorded(hours[0], 1.772)]
+    recorded += [_recorded(h, 1.831) for h in hours[1:13]]  # 01:00 to 12:00
+    # The rest is right; float noise from the recorder's averaging is no change.
+    recorded += [_recorded(h, 1.772 + 1e-12) for h in hours[13:]]
+
+    rows = _daily_statistics(dict, points, day, day, recorded=recorded)
+
+    # The midnight row is right as well, so it isn't written again.
+    assert sorted(r["start"] for r in rows) == hours[1:13]
+    assert {(r["mean"], r["min"], r["max"]) for r in rows} == {(1.772,) * 3}
+
+
+def test_daily_statistics_correct_only_recorded_hours() -> None:
+    """Only hours the recorder holds are corrected; none are added (#38)."""
+    day = date(2026, 12, 8)
+    points = [_point(date(2026, 12, 4), "1.831"), _point(day, "1.772")]
+    hours = _hours(day)
+    # Two hours with the old price, one without a value; Home Assistant was
+    # off for the rest of the day.
+    recorded = [
+        _recorded(hours[0], 1.772),
+        _recorded(hours[3], 1.831),
+        _recorded(hours[5], 1.831),
+        _recorded(hours[7], 1.772) | {"min": None},
+    ]
+
+    rows = _daily_statistics(dict, points, day, day, recorded=recorded)
+
+    assert sorted(r["start"] for r in rows) == [hours[3], hours[5], hours[7]]
+    assert {(r["mean"], r["min"], r["max"]) for r in rows} == {(1.772,) * 3}
+
+
+def test_daily_statistics_change_hour_takes_new_price() -> None:
+    """The first hour of a change day gets the new price, in one row (#38).
+
+    The sensor shows the old price for a few minutes after midnight.
+    """
+    day = date(2026, 12, 8)
+    points = [_point(date(2026, 12, 4), "1.831"), _point(day, "1.772")]
+    recorded = [_recorded(_hours(day)[0], 1.7779, low=1.772, high=1.831)]
+
+    rows = _daily_statistics(dict, points, day, day, recorded=recorded)
+
+    assert len(rows) == 1
+    assert rows[0]["start"] == _hours(day)[0]
+    assert (rows[0]["mean"], rows[0]["min"], rows[0]["max"]) == (1.772,) * 3
+
+
+def test_daily_statistics_leave_hours_past_the_newest_row() -> None:
+    """Hours after the provider's newest row aren't corrected (#38).
+
+    There the price is only carried forward, and the provider may have
+    stopped updating.
+    """
+    newest = date(2026, 12, 8)
+    later = newest + timedelta(days=2)
+    points = [_point(date(2026, 12, 4), "1.831"), _point(newest, "1.772")]
+    recorded = [_recorded(h, 1.748) for h in _hours(later)]
+
+    rows = _daily_statistics(dict, points, newest, later, recorded=recorded)
+
+    # The daily rows are written as before; the recorded hours aren't touched.
+    assert [r["start"].date() for r in rows] == [
+        newest,
+        newest + timedelta(days=1),
+        later,
+    ]
+    assert {r["mean"] for r in rows} == {1.772}
+
+
+def test_daily_statistics_follow_a_switched_price_display() -> None:
+    """After the price display is switched, the recorded hours follow (#38).
+
+    Otherwise the hours recorded before would stay on the old basis while the
+    daily rows move to the new one.
+    """
+    day = date(2026, 8, 1)
+    points = [PricePoint(day, FuelType.DIESEL, Decimal("1.80"), Decimal("1.50"))]
+    recorded = [_recorded(h, 1.8) for h in _hours(day)]
+
+    # Unchanged display: the statistics are right and nothing is written.
+    assert _daily_statistics(dict, points, day, day, recorded=recorded) == []
+
+    rows = _daily_statistics(
+        dict, points, day, day, use_incl_vat=False, recorded=recorded
+    )
+
+    assert sorted(dt_util.as_utc(r["start"]) for r in rows) == _hours(day)
+    assert {r["mean"] for r in rows} == {1.5}
+
+
+@pytest.mark.parametrize(
+    ("day", "hours"),
+    [(date(2026, 3, 29), 23), (date(2026, 10, 25), 25)],
+    ids=["spring-forward", "fall-back"],
+)
+async def test_daily_statistics_correct_dst_days(
+    hass: HomeAssistant, day: date, hours: int
+) -> None:
+    """Every hour of a 23- or 25-hour day gets that day's price (#38)."""
+    await hass.config.async_set_time_zone("Europe/Luxembourg")
+    after = day + timedelta(days=1)
+    points = [_point(day, "1.700"), _point(after, "1.750")]
+    # Recorded with the next day's price from the start of the day on.
+    recorded = [_recorded(h, 1.75) for h in _hours(day) + _hours(after)]
+    assert len(_hours(day)) == hours
+
+    rows = _daily_statistics(dict, points, day, after, recorded=recorded)
+
+    # Compared in UTC: the two local 02:00 of the fall-back night compare equal.
+    assert sorted(dt_util.as_utc(r["start"]) for r in rows) == _hours(day)
+    assert {r["mean"] for r in rows} == {1.7}
 
 
 async def test_history_import_targets_real_sensors(
@@ -211,7 +368,8 @@ async def test_history_import_leaves_todays_hours_to_the_recorder(
 
     assert _BLOCKED not in caplog.text
     hour = dt_util.as_utc(midnight)
-    assert await _hourly(hass, recorder_mock, _DIESEL, midnight.date()) == {hour: 1.865}
+    diesel = await _hourly(hass, recorder_mock, _DIESEL, midnight.date())
+    assert diesel == {hour: (1.865, 1.865, 1.865)}
     # The compile covers all sensors, not only the one the import wrote for.
     change = await _hourly(hass, recorder_mock, _DIESEL_CHANGE, midnight.date())
     assert list(change) == [hour]
@@ -351,7 +509,8 @@ async def test_history_import_on_a_reload_after_midnight(
 ) -> None:
     """A reload at 00:30 with the recorder's hours in place blocks nothing (#39).
 
-    The import runs as it does in use, from the setup.
+    The import runs as it does in use, from the setup. A second run finds the
+    statistics right and writes nothing (#38).
     """
     midnight = dt_util.start_of_local_day()
     freezer.move_to(midnight - timedelta(hours=2))
@@ -379,6 +538,9 @@ async def test_history_import_on_a_reload_after_midnight(
     hour = dt_util.as_utc(midnight)
     for statistic_id in (_DIESEL, _DIESEL_CHANGE):
         assert hour in await _hourly(hass, recorder_mock, statistic_id, midnight.date())
+    with patch(_TARGET) as mock_import:
+        await async_import_history_statistics(hass, config_entry.runtime_data, 1)
+    assert not mock_import.called
 
     await hass.config_entries.async_unload(config_entry.entry_id)
     await hass.async_block_till_done()
@@ -414,6 +576,55 @@ async def test_history_import_skipped_when_the_recorded_hours_cant_be_read(
     assert reads == [{_DIESEL}, {"sensor.letzfuel_ha_sp95_e10_price"}]
     assert not mock_import.called
     assert "Historical statistics import failed" in caplog.text
+
+    await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_history_import_corrects_wrong_hours(
+    recorder_mock: Any, hass: HomeAssistant, mock_petrol_lu, config_entry
+) -> None:
+    """After the import, each hour of a past day has that day's price (#38)."""
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    # Diesel costs 1.865 since 8 days ago (see the price_entries fixture). Five
+    # days ago the sensor showed 1.831 from 01:00 to 12:00, as it can while
+    # petrol.lu is down.
+    day = dt_util.now().date() - timedelta(days=5)
+    hours = _hours(day)
+    _record_hours(
+        hass,
+        _DIESEL,
+        {h: 1.831 if 1 <= i <= 12 else 1.865 for i, h in enumerate(hours)},
+    )
+    await async_wait_recording_done(hass)
+
+    await async_import_history_statistics(hass, config_entry.runtime_data, 1)
+    await async_wait_recording_done(hass)
+
+    recorded = await _hourly(hass, recorder_mock, _DIESEL, day)
+    assert sorted(recorded) == hours
+    assert set(recorded.values()) == {(1.865, 1.865, 1.865)}
+
+    await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_history_import_writes_nothing_when_the_statistics_are_right(
+    recorder_mock: Any, hass: HomeAssistant, mock_petrol_lu, config_entry
+) -> None:
+    """A start with the right prices in the statistics writes nothing (#38)."""
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    await async_import_history_statistics(hass, config_entry.runtime_data, 1)
+    await async_wait_recording_done(hass)
+
+    with patch(_TARGET) as mock_import:
+        await async_import_history_statistics(hass, config_entry.runtime_data, 1)
+
+    assert not mock_import.called
 
     await hass.config_entries.async_unload(config_entry.entry_id)
     await hass.async_block_till_done()
