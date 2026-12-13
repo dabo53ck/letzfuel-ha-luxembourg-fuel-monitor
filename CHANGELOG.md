@@ -42,6 +42,14 @@ All notable changes to this project are documented here. The format follows
   all sensors, and after a downtime the hours Home Assistant missed while off
   could be lost as well. The import now stops at yesterday and leaves the
   hours the recorder still has to compile to it.
+- **Hours with a wrong price are corrected in the statistics** (#38). The
+  history import wrote one row per day, at midnight, so the other hours kept
+  what the sensor had shown, for example an old price while petrol.lu was
+  down. At each start or reload, every hour the recorder holds for a past day
+  now gets that day's official price, up to the newest day petrol.lu lists.
+  After a switch of **Price display**, these hours move to the new basis as
+  well. The 5-minute statistics, the state history and the statistics of the
+  change sensors are not corrected.
 
 ## [v0.3.1] - 2026-12-10
 

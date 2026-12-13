@@ -7,14 +7,16 @@ before the integration was installed, instead of starting empty.
 
 This uses ``async_import_statistics`` against the real entity ids, so the
 back-history merges into the same series the recorder keeps going forward.
-The hours the recorder still has to compile are left to it.
+The hours the recorder still has to compile are left to it. Hours it compiled
+from a wrong price (what the sensor showed during an outage, say) get the
+official price.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -29,6 +31,9 @@ from .providers.base import ProviderError
 _LOGGER = logging.getLogger(__name__)
 
 _RECORDER_SOURCE = "recorder"
+#: A recorded value this close to the official price is that price: the
+#: recorder averages floats, and the prices have at most 4 decimals.
+_SAME_PRICE = 1e-6
 
 
 async def async_import_history_statistics(
@@ -72,7 +77,7 @@ async def _async_import(
     coordinator: LuxFuelCoordinator,
     months: int,
 ) -> None:
-    """Import daily mean/min/max price statistics for each tracked fuel."""
+    """Import the daily prices of each tracked fuel and correct wrong hours."""
     # Imported here so the integration loads even when the recorder is absent
     # (e.g. minimal test setups).
     from homeassistant.components.recorder import get_instance
@@ -198,12 +203,22 @@ def _daily_statistics(
     for one of them first makes that whole compile fail, so those days are left
     to the recorder and imported at a later start. With no recorded hour at all
     (a fresh install), every day is imported.
+
+    The recorder compiles its hours from the sensor's states, so an hour in
+    which the sensor showed a wrong price keeps it. Such an hour gets its day's
+    price as well, up to the provider's newest row: after it the price is only
+    carried forward, and if the provider stopped updating, that price would
+    overwrite right hours. Rows the recorder already holds with the right price
+    are left out, so a start with right statistics writes nothing.
     """
     tz = dt_util.get_default_time_zone()
-    newest_recorded = max(
-        (dt_util.utc_from_timestamp(row["start"]) for row in recorded), default=None
-    )
+    # By UTC start: on the night the clocks go back, two hours share a local
+    # time.
+    held = {dt_util.utc_from_timestamp(row["start"]): row for row in recorded}
+    newest_recorded = max(held, default=None)
     rows: list[Any] = []
+    prices: dict[date, float] = {}
+    midnights: set[datetime] = set()
     idx = 0
     current_price: float | None = None
     day = max(since, points[0].effective_date)
@@ -216,16 +231,44 @@ def _daily_statistics(
             )
             idx += 1
         start = dt_util.start_of_local_day(day).astimezone(tz)
-        if current_price is not None and (
-            newest_recorded is None or start <= newest_recorded
-        ):
-            rows.append(
-                statistic_data_cls(
-                    start=start,
-                    mean=current_price,
-                    min=current_price,
-                    max=current_price,
-                )
-            )
+        if current_price is not None:
+            prices[day] = current_price
+            midnight = dt_util.as_utc(start)
+            midnights.add(midnight)
+            row = held.get(midnight)
+            if row is None:
+                due = newest_recorded is None or midnight <= newest_recorded
+            else:
+                due = _differs(row, current_price)
+            if due:
+                rows.append(_hour(statistic_data_cls, start, current_price))
         day += timedelta(days=1)
+
+    newest = points[-1].effective_date
+    for start, row in held.items():
+        day = dt_util.as_local(start).date()
+        price = prices.get(day)
+        if (
+            price is None
+            or day > newest
+            # The day's own row covers its first hour.
+            or start in midnights
+            or not _differs(row, price)
+        ):
+            continue
+        rows.append(_hour(statistic_data_cls, start, price))
     return rows
+
+
+def _hour(statistic_data_cls: type, start: datetime, price: float) -> Any:
+    """A statistics row for the hour from ``start`` at ``price`` throughout."""
+    return statistic_data_cls(start=start, mean=price, min=price, max=price)
+
+
+def _differs(row: Mapping[str, Any], price: float) -> bool:
+    """Whether a recorded hour's mean, min or max isn't ``price``."""
+    for key in ("mean", "min", "max"):
+        value = row.get(key)
+        if value is None or abs(value - price) > _SAME_PRICE:
+            return True
+    return False

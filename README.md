@@ -58,7 +58,8 @@ you whether to refuel today or wait.
 - **Actions:** `calculate_fill_cost` and `calculate_trip_cost` return the cost;
   `send_notification` sends a notification type right away.
 - **History:** on setup, past prices are imported into Home Assistant's
-  long-term statistics.
+  long-term statistics, and hours of past days recorded with a wrong price get
+  the official one.
 - **Robustness:** while petrol.lu can't be reached or read, or shows old
   prices, the current prices come from guichet.lu, or the last known prices
   stay, also across a restart. Repair issues appear when petrol.lu's page can't
@@ -146,7 +147,7 @@ page, everything else on **General**:
 | Tank size | - | Enables the vehicle sensors, 1 to 200 L |
 | Fuel level source | Manual | *Manual* = the `number.*_current_fuel_level` slider; *From another entity* = read it live from the entity below |
 | Fuel level entity | - | The entity whose state is the fill level in **percent (0-100)**. Only used when the source is *From another entity* |
-| Import price history | on | Backfill long-term statistics |
+| Import price history | on | Backfill long-term statistics and correct hours of past days recorded with a wrong price |
 | History import depth | 12 months | How far back to import, 1 to 60 months |
 
 ---
@@ -507,8 +508,10 @@ Home Assistant's own helpers work out averages, highs and lows from the recorded
 prices. On setup the published price history up to yesterday is
 backfilled into each `sensor.*_price` entity's own long-term statistics, so its
 history graph has data from before you installed it. Today's hours come from
-the recorder, which compiles them from the sensor. The helpers below read the
-recorded states and fill up from then on:
+the recorder, which compiles them from the sensor. At each start or reload, the
+import also checks the hours the recorder saved for past days: an hour with a
+different price, for example from an outage, gets that day's official price.
+The helpers below read the recorded states and fill up from then on:
 
 **30-day average**: add a [Statistics helper](https://www.home-assistant.io/integrations/statistics/)
 with `average_step`, which weights each price by how long it applied (`mean`
@@ -690,6 +693,16 @@ cards:
   trend sensors only know the prices since the install. The past prices are
   imported into the statistics at the first start after petrol.lu answers
   again and is up to date.
+- Wrong prices are corrected only in the hourly long-term statistics of the
+  `sensor.*_price` entities, and only when Home Assistant starts or the
+  integration is reloaded. The state history and the 5-minute statistics keep
+  what the sensor showed until the recorder deletes them, after 10 days by
+  default. The statistics of `sensor.*_change` and
+  `sensor.*_days_since_last_change` are not corrected.
+- Hours of days after the newest one petrol.lu lists, and hours the recorder
+  fills in after Home Assistant was off, are only corrected at a later start.
+  petrol.lu adds a day only when it publishes new prices, so that can take
+  several days.
 
 ## Removal
 
