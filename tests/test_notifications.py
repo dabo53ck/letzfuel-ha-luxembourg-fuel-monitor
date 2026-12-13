@@ -627,6 +627,197 @@ async def test_presence_gate_off_ignores_the_person(
     await _unload(hass, entry)
 
 
+def _countdown_target(
+    device_id: str,
+    mode: str = "home",
+    priority: str = "normal",
+    recommendation: bool = True,
+) -> dict[str, Any]:
+    """Refuel today and the live countdown, only when PERSON is at ``mode``."""
+    return _target(
+        device_id,
+        announced=_section(False),
+        recommendation={
+            "enabled": recommendation,
+            "states": ["refuel_today"],
+            "no_change": False,
+            "priority": priority,
+        },
+        countdown={"enabled": True},
+        presence={
+            "enabled": True,
+            "entity": PERSON,
+            "mode": mode,
+            "critical_overrides": True,
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    "recommendation", [True, False], ids=["with_recommendation", "countdown_only"]
+)
+@pytest.mark.parametrize(
+    ("mode", "elsewhere"), [("home", "not_home"), ("away", "home")]
+)
+async def test_presence_gate_holds_back_the_countdown(
+    hass: HomeAssistant,
+    mock_petrol_lu,
+    price_entries,
+    mode: str,
+    elsewhere: str,
+    recommendation: bool,
+) -> None:
+    """Like "Refuel today", the countdown waits for the person (#35)."""
+    device_id, calls = _phone(hass)
+    hass.states.async_set(PERSON, elsewhere)
+    entry = await _setup(
+        hass, _entry(_countdown_target(device_id, mode, recommendation=recommendation))
+    )
+
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert [c.data["data"]["tag"] for c in calls] == []
+
+    # Nothing listens to presence: a countdown held back doesn't come later.
+    hass.states.async_set(PERSON, "home" if mode == "home" else "not_home")
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert [c.data["data"]["tag"] for c in calls] == []
+    await _unload(hass, entry)
+
+
+@pytest.mark.parametrize(("mode", "there"), [("home", "home"), ("away", "not_home")])
+async def test_presence_gate_sends_the_countdown(
+    hass: HomeAssistant, mock_petrol_lu, price_entries, mode: str, there: str
+) -> None:
+    device_id, calls = _phone(hass)
+    hass.states.async_set(PERSON, there)
+    entry = await _setup(hass, _entry(_countdown_target(device_id, mode)))
+
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert [c.data["data"]["tag"] for c in calls] == [
+        "letzfuel_recommendation",
+        "letzfuel_countdown",
+    ]
+    await _unload(hass, entry)
+
+
+@pytest.mark.parametrize(
+    "presence",
+    [
+        {"entity": PERSON, "mode": "home", "critical_overrides": True},
+        {"enabled": True, "mode": "home", "critical_overrides": True},
+    ],
+    ids=["entity_without_enabled", "person"],
+)
+async def test_presence_gate_holds_back_the_countdown_of_a_person(
+    hass: HomeAssistant, mock_petrol_lu, price_entries, presence: dict[str, Any]
+) -> None:
+    """Also for recipients from before the switch and with no presence entity."""
+    calls = _person_with_phone(hass, "not_home")
+    target = _target(
+        "",
+        devices=[],
+        person=PERSON,
+        announced=_section(False),
+        countdown={"enabled": True},
+        presence=presence,
+    )
+    entry = await _setup(hass, _entry(target))
+
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert [c.data["data"]["tag"] for c in calls] == []
+    await _unload(hass, entry)
+
+
+async def test_critical_override_does_not_bring_the_countdown(
+    hass: HomeAssistant, mock_petrol_lu, price_entries
+) -> None:
+    """The countdown has no priority of its own, so it is never critical."""
+    device_id, calls = _phone(hass)
+    hass.states.async_set(PERSON, "not_home")
+    entry = await _setup(
+        hass, _entry(_countdown_target(device_id, priority="critical"))
+    )
+
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert [c.data["data"]["tag"] for c in calls] == ["letzfuel_recommendation"]
+    await _unload(hass, entry)
+
+
+async def test_countdown_ends_while_away(
+    hass: HomeAssistant, mock_petrol_lu, price_entries
+) -> None:
+    """A countdown sent while home is removed even after the person left."""
+    device_id, calls = _phone(hass)
+    hass.states.async_set(PERSON, "home")
+    entry = await _setup(hass, _entry(_countdown_target(device_id)))
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert [c.data["data"]["tag"] for c in calls] == [
+        "letzfuel_recommendation",
+        "letzfuel_countdown",
+    ]
+
+    calls.clear()
+    hass.states.async_set(PERSON, "not_home")
+    (subentry,) = entry.subentries.values()
+    await entry.runtime_data.notifier._recommendation(
+        subentry, "refuel_today", "awaiting_price"
+    )
+    await hass.async_block_till_done()
+    assert [(c.data["message"], c.data["data"]["tag"]) for c in calls] == [
+        ("clear_notification", "letzfuel_recommendation"),
+        ("clear_notification", "letzfuel_countdown"),
+    ]
+    await _unload(hass, entry)
+
+
+async def test_countdown_switched_off_while_running_is_ended(
+    hass: HomeAssistant, mock_petrol_lu, price_entries
+) -> None:
+    """Switching the countdown off must not leave a running one on the phone."""
+    device_id, calls = _phone(hass)
+    hass.states.async_set(PERSON, "home")
+    entry = await _setup(hass, _entry(_countdown_target(device_id)))
+    mock_petrol_lu(price_entries, sheet_payload=_sheet("1.905"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert [c.data["data"]["tag"] for c in calls] == [
+        "letzfuel_recommendation",
+        "letzfuel_countdown",
+    ]
+
+    # A recipient change applies without a reload.
+    (subentry,) = entry.subentries.values()
+    hass.config_entries.async_update_subentry(
+        entry, subentry, data={**subentry.data, "countdown": {"enabled": False}}
+    )
+    await hass.async_block_till_done()
+    calls.clear()
+    (subentry,) = entry.subentries.values()
+    await entry.runtime_data.notifier._recommendation(
+        subentry, "refuel_today", "awaiting_price"
+    )
+    await hass.async_block_till_done()
+    assert [(c.data["message"], c.data["data"]["tag"]) for c in calls] == [
+        ("clear_notification", "letzfuel_recommendation"),
+        ("clear_notification", "letzfuel_countdown"),
+    ]
+    await _unload(hass, entry)
+
+
 # -- the send_notification action ----------------------------------------------------
 
 
@@ -700,6 +891,21 @@ async def test_send_notification_without_targets(
     entry = await _setup(hass, _entry())
     with pytest.raises(ServiceValidationError):
         await _send(hass, type="announced")
+    await _unload(hass, entry)
+
+
+async def test_send_notification_countdown_ignores_presence(
+    hass: HomeAssistant, mock_petrol_lu
+) -> None:
+    """The action still sends the countdown to someone who is away."""
+    device_id, calls = _phone(hass)
+    hass.states.async_set(PERSON, "not_home")
+    entry = await _setup(hass, _entry(_countdown_target(device_id)))
+
+    response = await _send(hass, type="countdown")
+
+    assert response["results"][0]["sent"] is True
+    assert [c.data["data"]["tag"] for c in calls] == ["letzfuel_countdown"]
     await _unload(hass, entry)
 
 

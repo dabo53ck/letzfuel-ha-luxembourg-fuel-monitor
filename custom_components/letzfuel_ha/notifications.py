@@ -40,6 +40,7 @@ from .const import (
     NOTIFY_THRESHOLD,
     PRIORITY_CRITICAL,
     PRIORITY_ELEVATED,
+    PRIORITY_NORMAL,
     RECOMMENDATION_AWAITING_PRICE,
     RECOMMENDATION_NO_CHANGE,
     RECOMMENDATION_PRICE_DROPPED,
@@ -265,8 +266,9 @@ class Notifier:
         self._store: Store[dict[str, Any]] = Store(
             hass, _STORE_VERSION, f"{DOMAIN}.{entry_id}.notifications"
         )
-        #: Per target: last recommendation seen, countdown running, and per
-        #: fuel whether the price was below the threshold.
+        #: Per target: last recommendation seen, the day of the last morning
+        #: reminder, and per fuel whether the price was below the threshold,
+        #: with that threshold.
         self._state: dict[str, dict[str, Any]] = {}
 
     async def async_load(self) -> None:
@@ -569,11 +571,14 @@ class Notifier:
             # The new price applies (normally just after midnight): the
             # recommendation for the old one is stale.
             await self._deliver(target, clear(TAG_RECOMMENDATION))
-        if not data.get(NOTIFY_COUNTDOWN, {}).get("enabled"):
-            return
         if current == RECOMMENDATION_REFUEL_TODAY:
-            await self._deliver(target, self._countdown(target))
+            if data.get(NOTIFY_COUNTDOWN, {}).get("enabled"):
+                # The countdown has no priority of its own, so a critical
+                # "Refuel today" doesn't take it past Only when home / away.
+                await self._send_data(target, self._countdown(target), PRIORITY_NORMAL)
         elif previous == RECOMMENDATION_REFUEL_TODAY:
+            # Sent while away too, and after the countdown was switched off:
+            # a countdown sent earlier must not stay on the phone.
             await self._deliver(target, COUNTDOWN_END)
 
     def _countdown(self, target: ConfigSubentry) -> dict[str, Any]:
@@ -716,9 +721,21 @@ class Notifier:
         tap: Mapping[str, Any],
     ) -> None:
         priority = section.get("priority", "normal")
+        await self._send_data(
+            target, message(title, lines, tag, priority, tap), priority
+        )
+
+    async def _send_data(
+        self, target: ConfigSubentry, service_data: Mapping[str, Any], priority: str
+    ) -> None:
+        """Deliver unless Only when home / away holds it back.
+
+        Every notification except the clears goes through this check; the
+        send_notification action skips it on purpose.
+        """
         if not self._presence_ok(target, priority):
             return
-        await self._deliver(target, message(title, lines, tag, priority, tap))
+        await self._deliver(target, service_data)
 
     async def _deliver(
         self, target: ConfigSubentry, service_data: Mapping[str, Any]

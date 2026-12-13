@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The live countdown follows Only when home / away** (#35). While the
+  person isn't where the setting asks, the countdown isn't sent, and it
+  doesn't come later when they get there. It has no priority of its own, so a
+  critical "Refuel today" doesn't bring it along. Before, it always ignored
+  the setting.
+- A running live countdown is now removed once the new price applies, also
+  when **Live countdown to midnight** was switched off in the meantime.
+
 ## [v0.3.1] - 2026-12-10
 
 ### Changed

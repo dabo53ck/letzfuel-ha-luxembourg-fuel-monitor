@@ -241,7 +241,9 @@ different notifications; each can be edited or deleted on its own. See the
 - **Only when home / away:** switch it on to send only while a person (or
   group) is home, or away. Without an entity of its own it uses the recipient's
   person; with neither, it has no effect. Critical notifications ignore it
-  unless you turn that off. The live countdown always ignores it.
+  unless you turn that off. The live countdown has no priority of its own, so
+  it always follows the setting, even next to a critical "Refuel today". A
+  notification that is held back doesn't come later.
 - **Cleaning up:** once the new price applies, the announcement, the refuel
   recommendation and the live countdown about the old price are removed;
   "New price in effect" stays.
