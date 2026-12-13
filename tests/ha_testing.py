@@ -10,14 +10,28 @@ from __future__ import annotations
 
 try:
     from pytest_homeassistant.common import MockConfigEntry, async_mock_service
+    from pytest_homeassistant.components.recorder.common import (
+        async_wait_recording_done,
+        do_adhoc_statistics,
+    )
     from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 except ImportError:
     from pytest_homeassistant_custom_component.common import (
         MockConfigEntry,
         async_mock_service,
     )
+    from pytest_homeassistant_custom_component.components.recorder.common import (
+        async_wait_recording_done,
+        do_adhoc_statistics,
+    )
     from pytest_homeassistant_custom_component.test_util.aiohttp import (
         AiohttpClientMocker,
     )
 
-__all__ = ["AiohttpClientMocker", "MockConfigEntry", "async_mock_service"]
+__all__ = [
+    "AiohttpClientMocker",
+    "MockConfigEntry",
+    "async_mock_service",
+    "async_wait_recording_done",
+    "do_adhoc_statistics",
+]
