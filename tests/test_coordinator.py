@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -802,6 +803,377 @@ async def test_announcements_option_disables_every_source(
     coordinator = entry.runtime_data
     assert coordinator.fuel_prices(FuelType.DIESEL).upcoming is None
     assert coordinator.announcement_status == {}
+
+    await _unload(hass, entry)
+
+
+# -- the start of the feed's outage on disk (#36) ------------------------------
+
+
+#: Where the prices store keeps the start of the feed's outage.
+FEED_BROKEN = "announcement_feed_broken_since"
+
+
+def _prices_key(entry: MockConfigEntry) -> str:
+    return f"{DOMAIN}.{entry.entry_id}.prices"
+
+
+def _stored_prices(**extra: str) -> dict:
+    """The prices store as petrol.lu's rows of today left it (plus ``extra``)."""
+    today = dt_util.now().date().isoformat()
+    return {
+        "version": 1,
+        "minor_version": 1,
+        "key": "unused",
+        "data": {
+            "fetched_at": (dt_util.utcnow() - timedelta(hours=1)).isoformat(),
+            "points": [
+                [today, "diesel", "1.865", "1.594"],
+                [today, "sp95", "1.792", "1.531"],
+                [today, "sp98", "1.983", "1.695"],
+            ],
+            **extra,
+        },
+    }
+
+
+def _restored_issue(hass: HomeAssistant) -> ir.IssueRegistry:
+    """Put the feed's repair issue in the registry as a restart leaves it.
+
+    Home Assistant keeps an issue that isn't persistent only as an inactive
+    entry without placeholders (issue_registry's async_load), hidden until
+    the integration raises it again.
+    """
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        ISSUE_ANNOUNCEMENTS_UNAVAILABLE,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_ANNOUNCEMENTS_UNAVAILABLE,
+        translation_placeholders={"days": str(ANNOUNCE_FEED_BROKEN_ISSUE_DAYS)},
+    )
+    registry = ir.async_get(hass)
+    key = (DOMAIN, ISSUE_ANNOUNCEMENTS_UNAVAILABLE)
+    registry.issues[key] = dataclasses.replace(
+        registry.issues[key], active=False, translation_placeholders=None
+    )
+    return registry
+
+
+async def _setup_entry(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_feed_outage_start_is_saved_and_cleared(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries
+) -> None:
+    """The start is kept next to the saved rows only while the outage lasts."""
+    mock_petrol_lu(price_entries, sheet_status=500)
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data
+    key = _prices_key(entry)
+
+    saved = hass_storage[key]["data"]
+    assert coordinator.primary_broken_since is not None
+    assert saved[FEED_BROKEN] == coordinator.primary_broken_since.isoformat()
+    # saving the rows in the same refresh must not drop it
+    assert saved["points"]
+
+    mock_petrol_lu(price_entries)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.primary_broken_since is None
+    assert FEED_BROKEN not in hass_storage[key]["data"]
+    assert hass_storage[key]["data"]["points"]
+
+    await _unload(hass, entry)
+
+
+async def test_feed_outage_count_survives_a_restart(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries
+) -> None:
+    """After a restart the issue is back at once, with the right number of days."""
+    since = dt_util.utcnow() - timedelta(days=ANNOUNCE_FEED_BROKEN_ISSUE_DAYS, hours=1)
+    entry = _entry()
+    hass_storage[_prices_key(entry)] = _stored_prices(
+        **{FEED_BROKEN: since.isoformat()}
+    )
+    mock_petrol_lu(price_entries, sheet_status=500)
+    registry = _restored_issue(hass)
+
+    await _setup_entry(hass, entry)
+
+    assert entry.runtime_data.primary_broken_since == since
+    issue = registry.async_get_issue(DOMAIN, ISSUE_ANNOUNCEMENTS_UNAVAILABLE)
+    assert issue is not None
+    assert issue.active
+    assert issue.translation_placeholders == {
+        "days": str(ANNOUNCE_FEED_BROKEN_ISSUE_DAYS)
+    }
+    assert hass_storage[_prices_key(entry)]["data"][FEED_BROKEN] == since.isoformat()
+
+    await _unload(hass, entry)
+
+
+async def test_feed_outage_count_survives_a_reload(
+    hass: HomeAssistant, mock_petrol_lu, price_entries, freezer
+) -> None:
+    """A reload (e.g. after changing a setting) keeps counting from the start."""
+    freezer.move_to(_local(10))
+    mock_petrol_lu(price_entries, sheet_status=500)
+    entry = await _setup(hass)
+    start = entry.runtime_data.primary_broken_since
+    assert start is not None
+    registry = ir.async_get(hass)
+    assert registry.async_get_issue(DOMAIN, ISSUE_ANNOUNCEMENTS_UNAVAILABLE) is None
+
+    freezer.tick(timedelta(days=ANNOUNCE_FEED_BROKEN_ISSUE_DAYS, hours=1))
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.runtime_data.primary_broken_since == start
+    issue = registry.async_get_issue(DOMAIN, ISSUE_ANNOUNCEMENTS_UNAVAILABLE)
+    assert issue is not None
+    assert issue.translation_placeholders == {
+        "days": str(ANNOUNCE_FEED_BROKEN_ISSUE_DAYS)
+    }
+
+    await _unload(hass, entry)
+
+
+async def test_feed_outage_start_is_written_only_on_change(
+    hass: HomeAssistant, mock_petrol_lu, price_entries
+) -> None:
+    """The evening polls run every few minutes: no write while nothing changes."""
+    mock_petrol_lu(price_entries, sheet_status=500)
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data
+    assert coordinator.primary_broken_since is not None
+
+    with patch.object(
+        coordinator._prices_store,
+        "async_save",
+        wraps=coordinator._prices_store.async_save,
+    ) as save:
+        await coordinator.async_refresh()
+        await coordinator.async_refresh()
+    save.assert_not_called()
+
+    await _unload(hass, entry)
+
+
+@pytest.mark.parametrize("announcements", [True, False], ids=["healthy", "off"])
+async def test_polls_without_a_feed_outage_do_not_write(
+    hass: HomeAssistant, mock_petrol_lu, price_entries, announcements: bool
+) -> None:
+    """With a working feed, or with announcements off, nothing is written."""
+    mock_petrol_lu(price_entries)
+    entry = await _setup(hass, **{OPT_ANNOUNCEMENTS_ENABLED: announcements})
+    coordinator = entry.runtime_data
+    store = coordinator._prices_store
+
+    with (
+        patch.object(store, "async_save", wraps=store.async_save) as save,
+        patch.object(store, "async_remove", wraps=store.async_remove) as remove,
+    ):
+        await coordinator.async_refresh()
+        await coordinator.async_refresh()
+    save.assert_not_called()
+    remove.assert_not_called()
+
+    await _unload(hass, entry)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "not a time",
+        "2026-13-45T00:00:00+00:00",  # well formed, but no such day
+        "2026-12-01T10:00:00",  # no time zone
+    ],
+)
+async def test_unreadable_saved_feed_outage_start_starts_a_new_count(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries, value: str
+) -> None:
+    """A broken value on disk is replaced, it doesn't stop the setup."""
+    entry = _entry()
+    hass_storage[_prices_key(entry)] = _stored_prices(**{FEED_BROKEN: value})
+    mock_petrol_lu(price_entries, sheet_status=500)
+
+    await _setup_entry(hass, entry)
+
+    coordinator = entry.runtime_data
+    assert coordinator.primary_broken_since is not None
+    assert dt_util.utcnow() - coordinator.primary_broken_since < timedelta(minutes=1)
+    assert hass_storage[_prices_key(entry)]["data"][FEED_BROKEN] == (
+        coordinator.primary_broken_since.isoformat()
+    )
+
+    await _unload(hass, entry)
+
+
+async def test_saved_feed_outage_start_in_the_future_is_kept(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries
+) -> None:
+    """A saved start later than now stays, for example from a clock that ran
+    ahead. The count then begins late. Dropping such a start would also reset
+    a correct count whenever Home Assistant starts with a clock that is behind.
+    """
+    since = dt_util.utcnow() + timedelta(days=30)
+    entry = _entry()
+    hass_storage[_prices_key(entry)] = _stored_prices(
+        **{FEED_BROKEN: since.isoformat()}
+    )
+    mock_petrol_lu(price_entries, sheet_status=500)
+
+    await _setup_entry(hass, entry)
+
+    assert entry.runtime_data.primary_broken_since == since
+    assert (
+        ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_ANNOUNCEMENTS_UNAVAILABLE)
+        is None
+    )
+
+    await _unload(hass, entry)
+
+
+async def test_provider_recovery_keeps_the_feed_outage_start(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries
+) -> None:
+    """Both starts share the prices store; ending one keeps the other."""
+    since = dt_util.utcnow() - timedelta(days=1)
+    entry = _entry()
+    hass_storage[_prices_key(entry)] = _stored_prices(
+        failing_since=since.isoformat(), **{FEED_BROKEN: since.isoformat()}
+    )
+    mock_petrol_lu(price_entries, sheet_status=500)
+
+    await _setup_entry(hass, entry)
+
+    coordinator = entry.runtime_data
+    assert coordinator.source_failing_since is None
+    assert coordinator.primary_broken_since == since
+    saved = hass_storage[_prices_key(entry)]["data"]
+    assert "failing_since" not in saved
+    assert saved[FEED_BROKEN] == since.isoformat()
+
+    await _unload(hass, entry)
+
+
+async def test_a_restart_after_the_feed_recovered_ends_the_count(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries
+) -> None:
+    """The feed came back while Home Assistant was off: start and issue go."""
+    since = dt_util.utcnow() - timedelta(days=5)
+    entry = _entry()
+    hass_storage[_prices_key(entry)] = _stored_prices(
+        **{FEED_BROKEN: since.isoformat()}
+    )
+    registry = _restored_issue(hass)
+    mock_petrol_lu(price_entries)
+
+    await _setup_entry(hass, entry)
+
+    assert entry.runtime_data.primary_broken_since is None
+    saved = hass_storage[_prices_key(entry)]["data"]
+    assert FEED_BROKEN not in saved
+    assert saved["points"]
+    assert registry.async_get_issue(DOMAIN, ISSUE_ANNOUNCEMENTS_UNAVAILABLE) is None
+
+    await _unload(hass, entry)
+
+
+async def test_both_starts_survive_a_reload_on_saved_prices(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries
+) -> None:
+    """petrol.lu, guichet.lu and the feed down: the saved rows aren't written
+    again, so both starts must reach the disk on their own."""
+    entry = _entry()
+    hass_storage[_prices_key(entry)] = _stored_prices()
+    mock_petrol_lu(
+        price_entries, petrol_status=500, guichet_status=500, sheet_status=500
+    )
+
+    await _setup_entry(hass, entry)
+
+    coordinator = entry.runtime_data
+    assert coordinator.using_cached_prices
+    feed_start = coordinator.primary_broken_since
+    source_start = coordinator.source_failing_since
+    assert feed_start is not None
+    assert source_start is not None
+    saved = hass_storage[_prices_key(entry)]["data"]
+    assert saved["failing_since"] == source_start.isoformat()
+    assert saved[FEED_BROKEN] == feed_start.isoformat()
+    assert saved["points"]
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.primary_broken_since == feed_start
+    assert entry.runtime_data.source_failing_since == source_start
+
+    await _unload(hass, entry)
+
+
+async def test_turning_announcements_off_ends_the_feed_outage(
+    hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries
+) -> None:
+    """Without announcements the feed isn't asked: no count, no repair issue.
+
+    Otherwise a start kept on disk would raise the issue at once when they
+    are turned on again, however well the feed worked in between.
+    """
+    mock_petrol_lu(price_entries, sheet_status=500)
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data
+    coordinator.primary_broken_since = dt_util.utcnow() - timedelta(
+        days=ANNOUNCE_FEED_BROKEN_ISSUE_DAYS, hours=1
+    )
+    await coordinator.async_refresh()
+    registry = ir.async_get(hass)
+    assert registry.async_get_issue(DOMAIN, ISSUE_ANNOUNCEMENTS_UNAVAILABLE)
+
+    # a settings change reloads the entry
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, OPT_ANNOUNCEMENTS_ENABLED: False}
+    )
+    await hass.async_block_till_done()
+
+    assert entry.runtime_data is not coordinator
+    assert entry.runtime_data.primary_broken_since is None
+    assert registry.async_get_issue(DOMAIN, ISSUE_ANNOUNCEMENTS_UNAVAILABLE) is None
+    assert FEED_BROKEN not in hass_storage[_prices_key(entry)]["data"]
+
+    await _unload(hass, entry)
+
+
+async def test_turning_announcements_on_again_starts_a_new_count(
+    hass: HomeAssistant, mock_petrol_lu, price_entries, freezer
+) -> None:
+    """Days later, with the feed still down, the issue doesn't come at once."""
+    mock_petrol_lu(price_entries, sheet_status=500)
+    entry = await _setup(hass)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, OPT_ANNOUNCEMENTS_ENABLED: False}
+    )
+    await hass.async_block_till_done()
+
+    freezer.tick(timedelta(days=ANNOUNCE_FEED_BROKEN_ISSUE_DAYS + 2))
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, OPT_ANNOUNCEMENTS_ENABLED: True}
+    )
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+    assert coordinator.primary_broken_since is not None
+    assert dt_util.utcnow() - coordinator.primary_broken_since < timedelta(minutes=1)
+    assert (
+        ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_ANNOUNCEMENTS_UNAVAILABLE)
+        is None
+    )
 
     await _unload(hass, entry)
 

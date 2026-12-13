@@ -630,10 +630,13 @@ cards:
 - **Tomorrow's price only shows up late in the evening:** neither the
   announcement feed nor its backup had a usable price for tomorrow, or **Fetch
   tomorrow's announced price** is off (see [Configuration](#configuration)). If
-  the announcement feed itself has been unusable for 3 days in a row, the
-  repair issue "Tomorrow's price is only shown late" says so; the backup is
-  asked meanwhile. The 3 days are only counted while Home Assistant runs: a
-  restart, or a reload of the integration, starts the count again.
+  the announcement feed itself has been unusable for 3 days in a row (it can't
+  be reached or read, or its price for today doesn't match the official one),
+  the repair issue "Tomorrow's price is only shown late" says so; the backup is
+  asked meanwhile. A feed that answers but has no price for tomorrow yet still
+  counts as working. The count goes on across restarts and reloads, and time
+  while Home Assistant is off counts too. With **Fetch tomorrow's announced
+  price** off, the feed isn't asked, so there is no count and no issue.
 - **A notification arrives twice:** an automation from the old notifications
   blueprint (0.1.x) still runs. A repair issue under **Settings → Repairs**
   names it and turns it off.

@@ -99,6 +99,12 @@ from .providers.live_sheet import LiveSheetAnnouncements
 
 _LOGGER = logging.getLogger(__name__)
 _STORE_VERSION = 1
+#: Keys of the prices store that hold when a current problem started. Kept
+#: there, next to the rows, so a restart or a reload doesn't start the count
+#: for a repair issue again.
+_SAVED_SOURCE_FAILING = "failing_since"
+_SAVED_FEED_BROKEN = "announcement_feed_broken_since"
+_SAVED_STARTS = (_SAVED_SOURCE_FAILING, _SAVED_FEED_BROKEN)
 
 type LuxFuelConfigEntry = ConfigEntry[LuxFuelCoordinator]
 
@@ -131,7 +137,8 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         self._check_due = True
         #: The provider's newest day while it misses newer prices, else None.
         self.provider_outdated_newest: date | None = None
-        #: When the primary feed became unusable (None while it is healthy).
+        #: When the primary feed became unusable (None while it is healthy or
+        #: not asked). Saved, so a restart doesn't start the count again.
         self.primary_broken_since: datetime | None = None
         #: The official prices by (fuel, effective date): the provider's,
         #: guichet.lu's while it stands in, and the saved ones. Announcements
@@ -153,7 +160,8 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         )
         self._last_seen: dict[str, Any] = {}
         #: The provider's last fetched rows, kept so an outage of the provider
-        #: (or a restart during one) doesn't take the prices away.
+        #: (or a restart during one) doesn't take the prices away. Also holds
+        #: the starts of the current problems (see _SAVED_STARTS).
         self._prices_store: Store[dict[str, Any]] = Store(
             hass, _STORE_VERSION, f"{DOMAIN}.{entry.entry_id}.prices"
         )
@@ -196,9 +204,9 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         if self._cache is None:
             self._cache = _cache_from_last_seen(self._last_seen)
             self._cache_from_seen = self._cache is not None
-        failing_since = (self._cache_saved or {}).get("failing_since")
-        if isinstance(failing_since, str):
-            self.source_failing_since = dt_util.parse_datetime(failing_since)
+        saved = self._cache_saved or {}
+        self.source_failing_since = _saved_time(saved, _SAVED_SOURCE_FAILING)
+        self.primary_broken_since = _saved_time(saved, _SAVED_FEED_BROKEN)
         await self.notifier.async_load()
 
     async def async_shutdown(self) -> None:
@@ -279,7 +287,7 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
             self.source_failing_since = None
             self._source_problem_logged = None
             self._price_fallback_warned = False
-            await self._async_save_failing_since()
+            await self._async_save_starts()
         self._async_clear_issue(ISSUE_SOURCE_UNAVAILABLE)
         self._async_clear_issue(ISSUE_SOURCE_OUTDATED)
         return self._with_saved_tomorrow(history), None
@@ -380,7 +388,7 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         """Note when the provider stopped being usable (once per outage)."""
         if self.source_failing_since is None:
             self.source_failing_since = dt_util.utcnow()
-            await self._async_save_failing_since()
+            await self._async_save_starts()
 
     async def _async_guichet_set(self, *, checking: bool = False) -> GuichetSet | None:
         """guichet.lu's current set, or None if it can't be read.
@@ -438,13 +446,26 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
                 issue_id, {"since": since.strftime("%Y-%m-%d %H:%M"), **placeholders}
             )
 
-    async def _async_save_failing_since(self) -> None:
-        """Keep the start of the outage next to the saved rows, or drop it."""
-        saved = dict(self._cache_saved or {})
-        if self.source_failing_since is None:
-            saved.pop("failing_since", None)
-        else:
-            saved["failing_since"] = self.source_failing_since.isoformat()
+    def _starts(self) -> dict[str, str]:
+        """When the current problems started, as kept in the prices store."""
+        starts = {
+            _SAVED_SOURCE_FAILING: self.source_failing_since,
+            _SAVED_FEED_BROKEN: self.primary_broken_since,
+        }
+        return {
+            key: when.isoformat() for key, when in starts.items() if when is not None
+        }
+
+    async def _async_save_starts(self) -> None:
+        """Keep the starts next to the saved rows; drop those that are over.
+
+        Only written when one changed, so a call on every poll costs nothing.
+        """
+        before = self._cache_saved or {}
+        saved = {k: v for k, v in before.items() if k not in _SAVED_STARTS}
+        saved.update(self._starts())
+        if saved == before:
+            return
         self._cache_saved = saved or None
         if saved:
             await self._prices_store.async_save(saved)
@@ -476,11 +497,13 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         # close enough for a fallback.
         if self._cache_saved and self._cache_saved.get("points") == rows:
             return
-        self._cache_saved = {"fetched_at": fetched_at.isoformat(), "points": rows}
-        if self.source_failing_since is not None:
-            # Rows from guichet.lu while the provider fails or is outdated:
-            # keep the start.
-            self._cache_saved["failing_since"] = self.source_failing_since.isoformat()
+        # Rows from guichet.lu while the provider fails or is outdated, or
+        # new rows while the announcement feed is down: keep the starts.
+        self._cache_saved = {
+            "fetched_at": fetched_at.isoformat(),
+            "points": rows,
+            **self._starts(),
+        }
         await self._prices_store.async_save(self._cache_saved)
 
     async def _async_merge_announcements(
@@ -505,6 +528,10 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         """
         if not option_value(self.config_entry, OPT_ANNOUNCEMENTS_ENABLED, True):
             self.announcement_status = {}
+            # The feed isn't asked, so there is no outage to count. A start
+            # left on disk would raise the issue at once when announcements
+            # are turned on again.
+            await self._async_set_primary_healthy()
             return history
 
         today = dt_util.now().date()
@@ -531,7 +558,7 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
 
         fallback = self._fallback_source
         if result is not None:
-            self._set_primary_healthy()
+            await self._async_set_primary_healthy()
             _, kept = self._accept(primary, result, base, today)
             batches.append((primary.key, kept))
             ask_fallback = (
@@ -543,7 +570,7 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
             if not ask_fallback:
                 self.announcement_status[fallback.key] = {"outcome": "standby"}
         else:
-            self._set_primary_broken()
+            await self._async_set_primary_broken()
             ask_fallback = True
         if ask_fallback:
             fb_result = await self._async_fetch_announcements(fallback, today)
@@ -626,16 +653,16 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
                 )
         return points
 
-    @callback
-    def _set_primary_healthy(self) -> None:
+    async def _async_set_primary_healthy(self) -> None:
         self.primary_broken_since = None
         self._async_clear_issue(ISSUE_ANNOUNCEMENTS_UNAVAILABLE)
+        await self._async_save_starts()
 
-    @callback
-    def _set_primary_broken(self) -> None:
+    async def _async_set_primary_broken(self) -> None:
         now = dt_util.utcnow()
         if self.primary_broken_since is None:
             self.primary_broken_since = now
+            await self._async_save_starts()
         days = (now - self.primary_broken_since).days
         if days >= ANNOUNCE_FEED_BROKEN_ISSUE_DAYS:
             self._async_raise_issue(
@@ -1303,6 +1330,22 @@ def _fallback_rows(
                 )
             )
     return rows
+
+
+def _saved_time(saved: dict[str, Any], key: str) -> datetime | None:
+    """A start kept by _async_save_starts; None if missing or unreadable."""
+    raw = saved.get(key)
+    if not isinstance(raw, str):
+        return None
+    try:
+        when = dt_util.parse_datetime(raw)
+    except ValueError:
+        when = None
+    # A time without a zone can't be compared with utcnow().
+    if when is None or when.tzinfo is None:
+        _LOGGER.debug("Ignoring unreadable saved %s: %s", key, raw)
+        return None
+    return when
 
 
 def _cache_from_store(

@@ -292,6 +292,40 @@ async def test_outage_start_survives_a_restart(
     await _unload(hass, config_entry)
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "not a time",
+        "2026-13-45T00:00:00+00:00",  # well formed, but no such day
+        "2026-12-01T10:00:00",  # no time zone
+    ],
+)
+async def test_unreadable_saved_outage_start_starts_a_new_count(
+    hass: HomeAssistant,
+    hass_storage,
+    mock_petrol_lu,
+    price_entries,
+    config_entry,
+    value: str,
+) -> None:
+    """A broken value on disk is replaced, it doesn't stop the setup."""
+    stored = _stored_cache((dt_util.utcnow() - timedelta(hours=1)).isoformat())
+    stored["data"]["failing_since"] = value
+    hass_storage[_cache_key(config_entry)] = stored
+    mock_petrol_lu(price_entries, petrol_status=500, guichet_status=500)
+
+    await _setup(hass, config_entry)
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    coordinator = config_entry.runtime_data
+    assert coordinator.source_failing_since is not None
+    assert dt_util.utcnow() - coordinator.source_failing_since < timedelta(minutes=1)
+    assert hass_storage[_cache_key(config_entry)]["data"]["failing_since"] == (
+        coordinator.source_failing_since.isoformat()
+    )
+    await _unload(hass, config_entry)
+
+
 async def test_outage_start_is_saved_and_cleared_on_recovery(
     hass: HomeAssistant, hass_storage, mock_petrol_lu, price_entries, init_integration
 ) -> None:
