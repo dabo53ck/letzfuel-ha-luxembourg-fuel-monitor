@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [v0.3.2-rc.1] - 2026-12-13
+
 ### Added
 
 - **The debug log shows what happens to each notification** (#37). For each
@@ -50,8 +52,8 @@ All notable changes to this project are documented here. The format follows
   After a switch of **Price display**, these hours move to the new basis as
   well. The 5-minute statistics, the state history and the statistics of the
   change sensors are not corrected.
-- Deleting the integration now also removes its repair issues. Before, they
-  stayed under **Settings → Repairs** until Home Assistant restarted.
+- Deleting the integration now also removes its repair issues (#40). Before,
+  they stayed under **Settings → Repairs** until Home Assistant restarted.
 
 ## [v0.3.1] - 2026-12-10
 
