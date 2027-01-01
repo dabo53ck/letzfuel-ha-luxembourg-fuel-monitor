@@ -105,7 +105,15 @@ async def _compile_hour(hass: HomeAssistant, start: datetime) -> None:
 async def _hourly(
     hass: HomeAssistant, recorder: Any, statistic_id: str, day: date
 ) -> dict[datetime, tuple[float | None, float | None, float | None]]:
-    """The hourly mean, min and max the recorder holds for ``statistic_id``."""
+    """The hourly mean, min and max the recorder holds for ``statistic_id``.
+
+    Rounded: the recorder averages floats, so depending on the time of day a
+    mean is off in the last digit (1.8649999999999998 for 1.865).
+    """
+
+    def _rounded(value: float | None) -> float | None:
+        return None if value is None else round(value, 6)
+
     stats = await recorder.async_add_executor_job(
         statistics_during_period,
         hass,
@@ -118,9 +126,9 @@ async def _hourly(
     )
     return {
         dt_util.utc_from_timestamp(row["start"]): (
-            row.get("mean"),
-            row.get("min"),
-            row.get("max"),
+            _rounded(row.get("mean")),
+            _rounded(row.get("min")),
+            _rounded(row.get("max")),
         )
         for row in stats.get(statistic_id, [])
     }
