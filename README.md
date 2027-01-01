@@ -164,10 +164,12 @@ you about a change in time, the integration also checks a public announcement
 feed for **tomorrow's price** (nothing else is taken from it). The feed is only
 trusted while it agrees with today's official prices: petrol.lu's, guichet.lu's
 while it stands in, or the last known ones. If it is unusable, or still has
-nothing for tomorrow from 18:15, a backup feed is asked as well. Implausible
-values are ignored, and the official price always has the final say: if it
-turns out different from what was announced, a correction follows. You can
-turn this off in the options.
+nothing for tomorrow from 18:15, a backup feed is asked as well. If only the
+backup feed says that nothing changes tomorrow, the integration keeps asking
+until midnight, because that feed can show tomorrow's date before it has the
+new prices. Implausible values are ignored, and the official price always has
+the final say: if it turns out different from what was announced, a correction
+follows. You can turn this off in the options.
 
 While petrol.lu can't be reached or read, or shows old prices, the current
 maximum prices come from
@@ -632,7 +634,8 @@ cards:
   saved prices yet and waits until petrol.lu or guichet.lu answers. Nothing to
   do; it finishes by itself.
 - **Tomorrow's price only shows up late in the evening:** neither the
-  announcement feed nor its backup had a usable price for tomorrow, or **Fetch
+  announcement feed nor its backup had a usable price for tomorrow (a price
+  that stays the same only counts from the announcement feed), or **Fetch
   tomorrow's announced price** is off (see [Configuration](#configuration)). If
   the announcement feed itself has been unusable for 3 days in a row (it can't
   be reached or read, or its price for today doesn't match the official one),

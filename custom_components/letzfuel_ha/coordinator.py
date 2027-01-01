@@ -524,7 +524,9 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         the primary feed is unusable (unreachable, unreadable, or disagreeing
         with today's prices) or, from ANNOUNCE_FALLBACK_FROM, still has nothing
         for tomorrow; then always after the primary has answered.
-        Implausible values are dropped.
+        Implausible values are dropped, and so is a fallback set without any
+        change: the fallback can list tomorrow's date before the new prices,
+        so the evening polls go on until a change or midnight.
         """
         if not option_value(self.config_entry, OPT_ANNOUNCEMENTS_ENABLED, True):
             self.announcement_status = {}
@@ -575,7 +577,22 @@ class LuxFuelCoordinator(DataUpdateCoordinator[PriceSet | None]):
         if ask_fallback:
             fb_result = await self._async_fetch_announcements(fallback, today)
             if fb_result is not None:
-                batches.append(self._accept(fallback, fb_result, base, today))
+                fb_key, kept = self._accept(fallback, fb_result, base, today)
+                if (
+                    kept
+                    and not batches[0][1]
+                    and all(base.get(p.fuel) == p.price_incl_vat for p in kept)
+                ):
+                    self._set_source_status(
+                        fb_key, "unchanged", latest_date=fb_result.latest_date
+                    )
+                    _LOGGER.debug(
+                        "Announcement source %s has today's prices for tomorrow; "
+                        "asking again later",
+                        fb_key,
+                    )
+                    kept = []
+                batches.append((fb_key, kept))
 
         merged, conflicts = merge_announced(history, batches)
         for conflict in conflicts:

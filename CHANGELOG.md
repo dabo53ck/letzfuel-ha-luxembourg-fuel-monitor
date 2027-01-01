@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Tests and CI: the tests use the habluetooth version that Home Assistant pins.
+
+### Fixed
+
+- **A price change is no longer missed when the backup feed is late** (#44). On
+  31 December 2026 the backup feed already listed the next day, but still with
+  the old prices. The integration took that as "no change", showed `no_change`
+  as the refuel recommendation and stopped asking for the evening, so it would
+  have missed the new prices even if the feed had added them before midnight.
+  When only the backup feed says that the prices stay the same, the integration
+  now keeps asking until midnight. Tomorrow's price stays unknown until then,
+  and the recommendation no longer says `no_change`.
+
 ## [v0.3.2] - 2026-12-14
 
 ### Added
