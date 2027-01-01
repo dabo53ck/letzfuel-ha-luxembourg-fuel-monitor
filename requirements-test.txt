@@ -2,6 +2,6 @@
 # including the minimum from hacs.json. Home Assistant's own test package
 # pins the matching Home Assistant version; the lower bound keeps pip away
 # from unrelated releases from 2020.
-pytest-homeassistant>=2026.11
+pytest-homeassistant>=2026.12.4
 pytest-cov>=7.1.0
 beautifulsoup4>=4.15.0
