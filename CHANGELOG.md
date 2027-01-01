@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [v0.3.3-rc.1] - 2027-01-01
+
 ### Changed
 
 - Tests and CI: the tests use the habluetooth version that Home Assistant pins.
