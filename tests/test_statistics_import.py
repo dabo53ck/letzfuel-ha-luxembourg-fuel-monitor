@@ -40,6 +40,11 @@ _DIESEL_CHANGE = "sensor.letzfuel_ha_diesel_change"
 _BLOCKED = "Blocked attempt to insert duplicated statistic rows"
 
 
+# A test that lets the recorder compile hours sets the time with ``freeze_time``,
+# so before the recorder starts. Moving the clock back after that start made the
+# result depend on the real time of day.
+
+
 @pytest.fixture
 def mock_recorder_before_hass(async_setup_recorder_instance: Any) -> None:
     """Prepare the recorder's test database before hass, for ``recorder_mock``."""
@@ -349,6 +354,7 @@ async def test_history_import_noop_without_recorder(
     await hass.async_block_till_done()
 
 
+@pytest.mark.freeze_time("2026-12-10 08:30:00+00:00")  # 00:30 local
 async def test_history_import_leaves_todays_hours_to_the_recorder(
     recorder_mock: Any,
     hass: HomeAssistant,
@@ -363,7 +369,6 @@ async def test_history_import_leaves_todays_hours_to_the_recorder(
     for that hour before makes the whole compile fail, for every sensor.
     """
     midnight = dt_util.start_of_local_day()
-    freezer.move_to(midnight + timedelta(minutes=30))
     config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
@@ -469,6 +474,7 @@ async def test_history_import_after_a_downtime_longer_than_its_window(
     await hass.async_block_till_done()
 
 
+@pytest.mark.freeze_time("2026-12-09 06:00:00+00:00")  # 22:00 local
 async def test_history_import_after_a_night_off_keeps_the_recorders_hours(
     recorder_mock: Any,
     hass: HomeAssistant,
@@ -482,9 +488,8 @@ async def test_history_import_after_a_night_off_keeps_the_recorders_hours(
     Home Assistant was off from 23:00 the day before yesterday until 08:00
     today. The recorder compiles yesterday's first hour after the import.
     """
-    midnight = dt_util.start_of_local_day()
-    yesterday = midnight - timedelta(days=1)
-    freezer.move_to(yesterday - timedelta(hours=2))
+    yesterday = dt_util.start_of_local_day() + timedelta(days=1)
+    midnight = yesterday + timedelta(days=1)
     config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
@@ -507,6 +512,7 @@ async def test_history_import_after_a_night_off_keeps_the_recorders_hours(
     await hass.async_block_till_done()
 
 
+@pytest.mark.freeze_time("2026-12-10 06:00:00+00:00")  # 22:00 local
 async def test_history_import_on_a_reload_after_midnight(
     recorder_mock: Any,
     hass: HomeAssistant,
@@ -520,8 +526,7 @@ async def test_history_import_on_a_reload_after_midnight(
     The import runs as it does in use, from the setup. A second run finds the
     statistics right and writes nothing (#38).
     """
-    midnight = dt_util.start_of_local_day()
-    freezer.move_to(midnight - timedelta(hours=2))
+    midnight = dt_util.start_of_local_day() + timedelta(days=1)
     config_entry.add_to_hass(hass)
     hass.config_entries.async_update_entry(
         config_entry,
@@ -589,6 +594,7 @@ async def test_history_import_skipped_when_the_recorded_hours_cant_be_read(
     await hass.async_block_till_done()
 
 
+@pytest.mark.freeze_time("2026-12-10 20:00:00+00:00")  # 12:00 local
 async def test_history_import_corrects_wrong_hours(
     recorder_mock: Any, hass: HomeAssistant, mock_petrol_lu, config_entry
 ) -> None:
