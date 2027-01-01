@@ -1290,6 +1290,71 @@ async def test_unchanged_announcement_ends_evening_polling(
         tracker.assert_not_called()
 
 
+@pytest.mark.parametrize("sheet_status", [200, 500])
+async def test_unchanged_backup_price_keeps_the_evening_polling(
+    hass: HomeAssistant, mock_petrol_lu, price_entries, freezer, sheet_status: int
+) -> None:
+    """The 2026-12-31 case: the backup first lists tomorrow at today's prices."""
+    freezer.move_to(_local(18, 17))
+    tomorrow = dt_util.now().date() + timedelta(days=1)
+    mock_petrol_lu(
+        price_entries,
+        sheet_status=sheet_status,
+        backup_payload=_backup(tomorrow, 1.865),
+    )
+    announced: list = []
+    hass.bus.async_listen(EVENT_PRICE_CHANGE_ANNOUNCED, announced.append)
+
+    entry = await _setup(hass, **{CONF_TRACKED_FUELS: ["diesel", "sp95"]})
+    coordinator = entry.runtime_data
+    assert coordinator.announcement_status["backup_feed"]["outcome"] == "unchanged"
+    assert all(fp.upcoming is None for fp in coordinator.data.prices.values())
+    assert (
+        hass.states.get("sensor.letzfuel_ha_refuel_recommendation").state
+        == "awaiting_price"
+    )
+    assert coordinator._late_poll_unsub is not None
+
+    # Later that evening the backup has the real prices.
+    mock_petrol_lu(
+        price_entries,
+        sheet_status=sheet_status,
+        backup_payload=_backup(tomorrow, 1.905),
+    )
+    coordinator._cancel_late_poll()
+    await coordinator._async_late_poll(dt_util.now())
+    await hass.async_block_till_done()
+    assert [c["fuel"] for c in announced[0].data["changes"]] == ["diesel"]
+    assert len(announced) == 1
+    # A set with a change is taken whole, the unchanged fuels included.
+    sp95 = coordinator.fuel_prices(FuelType.SP95)
+    assert sp95.upcoming.effective_date == tomorrow
+    assert not sp95.has_pending_change
+    assert coordinator._late_poll_unsub is None
+
+    await _unload(hass, entry)
+
+
+async def test_unchanged_backup_price_does_not_undo_an_announcement(
+    hass: HomeAssistant, mock_petrol_lu, price_entries, freezer
+) -> None:
+    """A change announced earlier stays while the backup lists old prices."""
+    freezer.move_to(_local(18, 17))
+    tomorrow = dt_util.now().date() + timedelta(days=1)
+    mock_petrol_lu(price_entries, sheet_payload=_sheet(tomorrow, "1.905"))
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data
+
+    mock_petrol_lu(
+        price_entries, sheet_status=500, backup_payload=_backup(tomorrow, 1.865)
+    )
+    await coordinator.async_refresh()
+    fp = coordinator.fuel_prices(FuelType.DIESEL)
+    assert fp.upcoming.price_incl_vat == Decimal("1.905")
+
+    await _unload(hass, entry)
+
+
 async def test_unexpected_source_error_is_non_fatal(
     hass: HomeAssistant, mock_petrol_lu, price_entries
 ) -> None:
