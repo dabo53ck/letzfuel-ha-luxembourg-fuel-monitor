@@ -6,9 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [v0.3.3] - 2027-01-02
+
 ### Changed
 
-- Tests and CI: the tests use the habluetooth version that Home Assistant pins.
+- Tests and CI: the tests use the habluetooth version that Home Assistant
+  pins, and their result no longer depends on the time of day.
 
 ### Fixed
 
